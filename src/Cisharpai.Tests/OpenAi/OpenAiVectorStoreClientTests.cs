@@ -978,7 +978,7 @@ public sealed class OpenAiVectorStoreClientTests
         {
             BaseAddress = new Uri("https://api.openai.com/v1/")
         };
-        return new OpenAiVectorStoreClient(httpClient, timeProvider: timeProvider);
+        return new OpenAiVectorStoreClient(httpClient, loggerFactory: null, timeProvider: timeProvider);
     }
 
     [Test]
@@ -1022,11 +1022,13 @@ public sealed class OpenAiVectorStoreClientTests
         var fake = new FakeTimeProvider();
         var callCount = 0;
         var interval = TimeSpan.FromMinutes(1);
+        var requestReceived = new SemaphoreSlim(0);
 
         var client = CreateClientWithTimeProvider((_, _) =>
         {
             var count = Interlocked.Increment(ref callCount);
             var json = count < 3 ? FileInStoreInProgressResponse : FileInStoreCompletedResponse;
+            requestReceived.Release();
             return Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.OK)
             {
                 Content = new StringContent(json, System.Text.Encoding.UTF8, "application/json")
@@ -1038,11 +1040,13 @@ public sealed class OpenAiVectorStoreClientTests
             timeout: TimeSpan.FromHours(1),
             pollInterval: interval);
 
-        while (!pollTask.IsCompleted)
-        {
-            fake.Advance(interval);
-            await Task.Yield();
-        }
+        await requestReceived.WaitAsync(TimeSpan.FromSeconds(5));
+        fake.Advance(interval);
+
+        await requestReceived.WaitAsync(TimeSpan.FromSeconds(5));
+        fake.Advance(interval);
+
+        await requestReceived.WaitAsync(TimeSpan.FromSeconds(5));
 
         var result = await pollTask;
 
@@ -1050,7 +1054,7 @@ public sealed class OpenAiVectorStoreClientTests
         {
             Assert.That(result.IsSuccess, Is.True);
             Assert.That(result.Value!.Status, Is.EqualTo("completed"));
-            Assert.That(callCount, Is.GreaterThanOrEqualTo(3));
+            Assert.That(callCount, Is.EqualTo(3));
         });
     }
 

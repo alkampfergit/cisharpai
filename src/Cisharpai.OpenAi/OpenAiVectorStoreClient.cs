@@ -30,14 +30,22 @@ public sealed partial class OpenAiVectorStoreClient
     private readonly ILogger _logger;
     private readonly TimeProvider _timeProvider;
 
-    public OpenAiVectorStoreClient(HttpClient httpClient, ILoggerFactory? loggerFactory = null, TimeProvider? timeProvider = null)
+    public OpenAiVectorStoreClient(HttpClient httpClient, ILoggerFactory? loggerFactory = null)
+        : this(httpClient, loggerFactory, timeProvider: null)
+    {
+    }
+
+    public OpenAiVectorStoreClient(HttpClient httpClient, ILoggerFactory? loggerFactory, TimeProvider? timeProvider)
     {
         _httpClient = httpClient;
         _logger = loggerFactory?.CreateLogger<OpenAiVectorStoreClient>() ?? NullLogger<OpenAiVectorStoreClient>.Instance;
         _timeProvider = timeProvider ?? TimeProvider.System;
     }
 
-    public static OpenAiVectorStoreClient Create(OpenAiClientOptions options, ILoggerFactory? loggerFactory = null, TimeProvider? timeProvider = null)
+    public static OpenAiVectorStoreClient Create(OpenAiClientOptions options, ILoggerFactory? loggerFactory = null)
+        => Create(options, loggerFactory, timeProvider: null);
+
+    public static OpenAiVectorStoreClient Create(OpenAiClientOptions options, ILoggerFactory? loggerFactory, TimeProvider? timeProvider)
     {
         var handler = new OpenAiAuthenticationHandler(options) { InnerHandler = new HttpClientHandler() };
         var httpClient = new HttpClient(handler)
