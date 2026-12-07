@@ -192,7 +192,8 @@ public interface IEmbeddingClient : IHasFeatures
 ### IRerankerClient
 
 Reranking reorders candidate documents by relevance to a query — the second stage of a RAG
-pipeline. **Cohere only**; other providers have no rerank API.
+pipeline. Two implementations: `CohereRerankerClient` (dedicated Cohere rerank API) and
+`ChatModelReranker` (universal fallback using any `IChatCompletionClient` with `IJsonOutputFeature`).
 
 ```csharp
 public interface IRerankerClient : IHasFeatures
@@ -227,6 +228,27 @@ foreach (var result in response.Results)
 
 **Gotcha:** if neither `RerankRequest.Model` nor `CohereClientOptions.DefaultModel` is set,
 `RerankAsync` throws `InvalidOperationException` — that is a config error, not an API error.
+
+**Chat-model reranker (universal fallback):** `ChatModelReranker` in `Cisharpai.Rag` uses any
+chat client with JSON output support to score passages. Register via DI:
+
+```csharp
+services.AddChatModelReranker(); // uses default IChatCompletionClient
+// or
+services.AddChatModelReranker(sp => sp.GetRequiredKeyedService<IChatCompletionClient>("reranker"));
+```
+
+Or create directly:
+
+```csharp
+var reranker = new ChatModelReranker(chatClient, new ChatModelRerankerOptions
+{
+    Model = "gpt-4o-mini",
+    Temperature = 0
+});
+```
+
+The `ChatModelReranker` implements `IRerankerClient` and plugs into `RagPipelineBuilder.WithReranker()`.
 
 ### ITokenCounter
 
