@@ -986,7 +986,7 @@ services.AddCisharpaiRagPipeline((sp, builder) =>
 2. **Query transformation** — optional `IQueryTransformer`(s) expand or refine the query.
 3. **Retrieval** — each registered `IRetriever` is called with each search query.
 4. **Rank fusion** — if multiple retrievers or multiple queries produced results, `RankFusion.ReciprocalRank` merges them.
-5. **Reranking** — optional `IRerankerClient` rescores and filters the fused results.
+5. **Reranking** — optional `IRerankerClient` rescores and filters the fused results. Use `CohereRerankerClient` for a dedicated API, or `ChatModelReranker` as a universal fallback with any chat model — see [Reranking](reranking.md#chat-model-reranker-universal-fallback).
 6. **Context packing** — optional `IContextPacker` fits chunks within a token budget.
 7. **Grounded chat** — the chat client answers using `IGroundedChatFeature` (native citations) or falls back to prompt-injection with `GroundedChatFallbackHelper`.
 
