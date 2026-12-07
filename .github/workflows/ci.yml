@@ -273,7 +273,6 @@ jobs:
       contents: read
       id-token: write
       attestations: write
-      packages: write
     environment: nuget-publish
 
     steps:
