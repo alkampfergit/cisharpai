@@ -281,7 +281,7 @@ The workflow requires these permissions: `id-token: write` (OIDC), `attestations
 
 ### Verifying a package
 
-Attestation verification compares the file digest against what the CI job attested. Because nuget.org repository-signs uploaded packages (changing the file digest), verification must use the **pre-upload** artifact — download it from the workflow run's `nuget-packages` artifact, not from nuget.org.
+Attestation verification compares the file digest against what the CI job attested. Because nuget.org repository-signs uploaded packages (changing the file digest), verification must use the **pre-upload** artifacts — download `.nupkg` files from the workflow run's `nuget-packages` artifact and `.snupkg` files from the `nuget-symbols` artifact (not from nuget.org). Both artifacts are subject to the repository's retention policy, so they may no longer be available for older releases.
 
 Install the [GitHub CLI](https://cli.github.com/) (≥ 2.49.0) and run:
 
@@ -290,9 +290,9 @@ Install the [GitHub CLI](https://cli.github.com/) (≥ 2.49.0) and run:
 gh attestation verify ./Cisharpai.1.0.0.nupkg -R alkampfergit/cisharpai
 ```
 
-A successful verification prints the attestation metadata (commit SHA, workflow, runner). A failed verification means either the file was not built by this repository's CI, was modified after build, or was re-signed by nuget.org (use the pre-upload artifact instead).
+A successful verification prints the repository, predicate type, and workflow reference. Use `--format json` for full provenance details (commit SHA, runner, build inputs). A failed verification means either the file was not built by this repository's CI, was modified after build, or was re-signed by nuget.org (use the pre-upload artifact instead).
 
-To browse attestations for a repository, visit the **Attestations** tab in the GitHub Actions workflow run summary.
+To browse attestations for a repository, visit **Actions → Attestations** in the repository sidebar.
 
 ### Offline verification
 
