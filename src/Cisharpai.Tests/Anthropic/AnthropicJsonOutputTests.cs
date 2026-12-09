@@ -15,7 +15,7 @@ public sealed class AnthropicJsonOutputTests
 
     private const string JsonResponseJson = """
         {
-            "model": "claude-sonnet-4-5-20250929",
+            "model": "claude-sonnet-5-5",
             "content": [
                 {
                     "type": "text",
@@ -32,7 +32,7 @@ public sealed class AnthropicJsonOutputTests
 
     private const string RefusalResponseJson = """
         {
-            "model": "claude-sonnet-4-5-20250929",
+            "model": "claude-sonnet-5-5",
             "content": [
                 {
                     "type": "text",
@@ -69,7 +69,7 @@ public sealed class AnthropicJsonOutputTests
 
         var request = new ChatCompletionRequest(
             Messages: [new LlmMessage(LlmRole.User, "Give me a person")],
-            Model: "claude-sonnet-4-5-20250929");
+            Model: "claude-sonnet-5-5");
 
         var jsonOptions = new JsonOutputOptions(Mode: JsonOutputMode.JsonMode);
 
@@ -102,7 +102,7 @@ public sealed class AnthropicJsonOutputTests
                 new LlmMessage(LlmRole.System, "Be helpful"),
                 new LlmMessage(LlmRole.User, "Give me a person")
             ],
-            Model: "claude-sonnet-4-5-20250929");
+            Model: "claude-sonnet-5-5");
 
         var jsonOptions = new JsonOutputOptions(Mode: JsonOutputMode.JsonMode);
 
@@ -136,7 +136,7 @@ public sealed class AnthropicJsonOutputTests
                 new LlmMessage(LlmRole.System, "Return JSON data"),
                 new LlmMessage(LlmRole.User, "Give me a person")
             ],
-            Model: "claude-sonnet-4-5-20250929");
+            Model: "claude-sonnet-5-5");
 
         var jsonOptions = new JsonOutputOptions(Mode: JsonOutputMode.JsonMode);
 
@@ -166,7 +166,7 @@ public sealed class AnthropicJsonOutputTests
 
         var request = new ChatCompletionRequest(
             Messages: [new LlmMessage(LlmRole.User, "Give me a person")],
-            Model: "claude-sonnet-4-5-20250929");
+            Model: "claude-sonnet-5-5");
 
         var jsonOptions = new JsonOutputOptions(Mode: JsonOutputMode.JsonMode);
 
@@ -200,7 +200,7 @@ public sealed class AnthropicJsonOutputTests
 
         var request = new ChatCompletionRequest(
             Messages: [new LlmMessage(LlmRole.User, "Give me a person")],
-            Model: "claude-sonnet-4-5-20250929");
+            Model: "claude-sonnet-5-5");
 
         var jsonOptions = new JsonOutputOptions(
             Mode: JsonOutputMode.JsonSchema,
@@ -234,7 +234,7 @@ public sealed class AnthropicJsonOutputTests
 
         var request = new ChatCompletionRequest(
             Messages: [new LlmMessage(LlmRole.User, "Give me a person")],
-            Model: "claude-sonnet-4-5-20250929");
+            Model: "claude-sonnet-5-5");
 
         var jsonOptions = new JsonOutputOptions(
             Mode: JsonOutputMode.JsonSchema,
@@ -278,7 +278,7 @@ public sealed class AnthropicJsonOutputTests
 
         var request = new ChatCompletionRequest(
             Messages: [new LlmMessage(LlmRole.User, "Give me a person")],
-            Model: "claude-sonnet-4-5-20250929");
+            Model: "claude-sonnet-5-5");
 
         var jsonOptions = new JsonOutputOptions(
             Mode: JsonOutputMode.JsonSchema,
@@ -311,7 +311,7 @@ public sealed class AnthropicJsonOutputTests
 
         var request = new ChatCompletionRequest(
             Messages: [new LlmMessage(LlmRole.User, "Give me something dangerous")],
-            Model: "claude-sonnet-4-5-20250929");
+            Model: "claude-sonnet-5-5");
 
         var jsonOptions = new JsonOutputOptions(
             Mode: JsonOutputMode.JsonSchema,
@@ -341,7 +341,7 @@ public sealed class AnthropicJsonOutputTests
 
         var request = new ChatCompletionRequest(
             Messages: [new LlmMessage(LlmRole.User, "Give me a person")],
-            Model: "claude-sonnet-4-5-20250929");
+            Model: "claude-sonnet-5-5");
 
         var jsonOptions = new JsonOutputOptions(
             Mode: JsonOutputMode.JsonSchema,
@@ -367,7 +367,7 @@ public sealed class AnthropicJsonOutputTests
     {
         const string responseWithFences = """
         {
-            "model": "claude-sonnet-4-5-20250929",
+            "model": "claude-sonnet-5-5",
             "content": [
                 {
                     "type": "text",
@@ -393,7 +393,7 @@ public sealed class AnthropicJsonOutputTests
 
         var request = new ChatCompletionRequest(
             Messages: [new LlmMessage(LlmRole.User, "Give me a person")],
-            Model: "claude-sonnet-4-5-20250929");
+            Model: "claude-sonnet-5-5");
 
         var jsonOptions = new JsonOutputOptions(Mode: JsonOutputMode.JsonMode);
 
@@ -416,7 +416,7 @@ public sealed class AnthropicJsonOutputTests
 
         var request = new ChatCompletionRequest(
             Messages: [new LlmMessage(LlmRole.User, "Give me a person")],
-            Model: "claude-sonnet-4-5-20250929");
+            Model: "claude-sonnet-5-5");
 
         var jsonOptions = new JsonOutputOptions(
             Mode: JsonOutputMode.JsonSchema,
@@ -434,7 +434,7 @@ public sealed class AnthropicJsonOutputTests
     {
         const string responseWithPlainFences = """
         {
-            "model": "claude-sonnet-4-5-20250929",
+            "model": "claude-sonnet-5-5",
             "content": [
                 {
                     "type": "text",
@@ -460,7 +460,7 @@ public sealed class AnthropicJsonOutputTests
 
         var request = new ChatCompletionRequest(
             Messages: [new LlmMessage(LlmRole.User, "Give me a person")],
-            Model: "claude-sonnet-4-5-20250929");
+            Model: "claude-sonnet-5-5");
 
         var jsonOptions = new JsonOutputOptions(Mode: JsonOutputMode.JsonMode);
 
@@ -483,7 +483,7 @@ public sealed class AnthropicJsonOutputTests
 
         var request = new ChatCompletionRequest(
             Messages: [new LlmMessage(LlmRole.User, "Give me a person")],
-            Model: "claude-sonnet-4-5-20250929");
+            Model: "claude-sonnet-5-5");
 
         var jsonOptions = new JsonOutputOptions(Mode: JsonOutputMode.JsonMode);
 

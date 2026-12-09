@@ -37,7 +37,7 @@ if (client.Features.Get<IWebSearchFeature>() is { } webSearch)
 {
     var request = new ChatCompletionRequest(
         Messages: [new LlmMessage(LlmRole.User, "What happened in tech news today?")],
-        Model: "claude-sonnet-4-5");
+        Model: "claude-sonnet-5-5");
 
     var response = await webSearch.GetChatCompletionWithWebSearchAsync(
         request, new WebSearchOptions());

@@ -12,9 +12,9 @@ public sealed class AnthropicChatCompletionIntegrationTests
         DotEnv.Load();
     }
 
-    [TestCase("claude-opus-4-5-20251101")]
-    [TestCase("claude-sonnet-4-5-20250929")]
-    [TestCase("claude-haiku-4-5-20251001")]
+    [TestCase("claude-opus-5-5")]
+    [TestCase("claude-sonnet-5-5")]
+    [TestCase("claude-haiku-5-5")]
     public async Task GetChatCompletionAsync_ReturnsValidResponse(string model)
     {
         var apiKey = Environment.GetEnvironmentVariable(DotEnv.AnthropicTestApiKey);

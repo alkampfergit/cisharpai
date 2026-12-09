@@ -51,7 +51,7 @@ public sealed class AnthropicGroundedChatIntegrationTests
 
         var request = new ChatCompletionRequest(
             Messages: [new LlmMessage(LlmRole.User, "What is the capital of France? Answer in one sentence.")],
-            Model: "claude-sonnet-4-5-20250929",
+            Model: "claude-sonnet-5-5",
             Temperature: 0,
             MaxTokens: 500,
             IncludeRawResponse: true);
@@ -95,7 +95,7 @@ public sealed class AnthropicGroundedChatIntegrationTests
 
         var request = new ChatCompletionRequest(
             Messages: [new LlmMessage(LlmRole.User, "What is the capital of Germany? Answer in one sentence.")],
-            Model: "claude-sonnet-4-5-20250929",
+            Model: "claude-sonnet-5-5",
             Temperature: 0,
             MaxTokens: 500);
 
@@ -122,7 +122,7 @@ public sealed class AnthropicGroundedChatIntegrationTests
 
         var request = new ChatCompletionRequest(
             Messages: [new LlmMessage(LlmRole.User, "What is the capital of France? Reply in one sentence.")],
-            Model: "claude-sonnet-4-5-20250929",
+            Model: "claude-sonnet-5-5",
             Temperature: 0,
             MaxTokens: 500);
 
