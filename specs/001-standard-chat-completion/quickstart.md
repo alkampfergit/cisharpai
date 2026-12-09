@@ -61,7 +61,7 @@ Change only the registration — application code stays identical:
 services.AddAnthropicClient(o =>
 {
     o.ApiKey = "sk-ant-...";
-    o.DefaultModel = "claude-sonnet-4-5-20250514";
+    o.DefaultModel = "claude-sonnet-5-5";
 });
 
 // Switch to Azure OpenAI

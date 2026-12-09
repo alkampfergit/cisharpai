@@ -60,7 +60,7 @@ services.AddAzureAiInferenceClient(o =>
 services.AddAnthropicClient(o =>
 {
     o.ApiKey = "sk-ant-...";
-    o.DefaultModel = "claude-sonnet-4-5-20250514";
+    o.DefaultModel = "claude-sonnet-5-5";
 });
 
 // Cohere

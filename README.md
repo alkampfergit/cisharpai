@@ -69,7 +69,7 @@ var factory = sp.GetRequiredService<ICisharpaiClientFactory>();
 var result = factory.CreateChatCompletionClient(new AnthropicClientConfiguration
 {
     ApiKey = "sk-ant-...",
-    DefaultModel = "claude-sonnet-4-5-20250514"
+    DefaultModel = "claude-sonnet-5-5"
 });
 
 if (result.IsSuccess)

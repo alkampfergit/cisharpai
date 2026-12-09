@@ -29,7 +29,7 @@
 
     "ERROR HANDLING — Streaming errors throw LlmHttpRequestException before any chunks are yielded. Wrap the await foreach in try/catch LlmHttpRequestException, not in a general Exception handler.",
 
-    "MODELS — Use the typed model constants (OpenAiModels.Chat.Gpt4_1, AnthropicModels.Chat.ClaudeSonnet4_5, CohereModels.Chat.CommandA, etc.) instead of raw strings to avoid typos and to stay current with provider naming.",
+    "MODELS — Use the typed model constants (OpenAiModels.Chat.Gpt4_1, AnthropicModels.Chat.ClaudeSonnet5_5, CohereModels.Chat.CommandA, etc.) instead of raw strings to avoid typos and to stay current with provider naming.",
 
     "MODELS — OpenAI model routing is automatic based on model name prefix: gpt-5* routes to the Responses API, o1*/o3*/o4* use reasoning mode with reasoning_effort, everything else uses Chat Completions. Do not try to override the routing manually.",
 

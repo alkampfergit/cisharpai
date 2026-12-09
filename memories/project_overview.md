@@ -74,7 +74,7 @@ Consolidated package for all Azure AI services. Uses HttpClient directly (no SDK
 
 ### `src/Cisharpai.Anthropic/`
 - `AnthropicChatCompletionClient` — Chat + JSON output (via `output_config.format`) + tool calling (`tool_use`/`tool_result` blocks) + streaming (event-based SSE) + grounded chat (RAG via `document` content blocks with native citations; `CitationMode.SearchResult` switches to `search_result` blocks with pass-through `Source`/`Title`) + web search (server-side `web_search` tool with configurable version). Vision uses raw base64 (NOT data URIs). Static `Create(IHttpMessageHandlerFactory, options, ...)` for runtime construction.
-- `AnthropicModels` — Constants: `Chat.ClaudeOpus4_5`, `Chat.ClaudeSonnet4_5`, `Chat.ClaudeHaiku4_5`, etc.
+- `AnthropicModels` — Constants: `Chat.ClaudeOpus5_5`, `Chat.ClaudeSonnet5_5`, `Chat.ClaudeHaiku5_5`, `Chat.ClaudeOpus5`, `Chat.ClaudeSonnet5`, `Chat.ClaudeOpus4_5`, `Chat.ClaudeHaiku4_5`, etc.
 - `AnthropicClientOptions` — BaseUrl, ApiKey, ApiVersion, DefaultModel, WebSearchToolVersion (default `web_search_20260209`).
 - `AnthropicClientConfiguration` — Factory config record (chat only, no embedding).
 - `AnthropicClientFactoryProvider` / `AnthropicFactoryBuilderExtensions` — Factory support.
