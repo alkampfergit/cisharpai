@@ -28,4 +28,11 @@ public sealed class ChatModelRerankerOptions
     /// and the chat client's default model.
     /// </summary>
     public string? Model { get; set; }
+
+    internal ChatModelRerankerOptions Snapshot() => new()
+    {
+        SystemPrompt = SystemPrompt,
+        Temperature = Temperature,
+        Model = Model
+    };
 }
