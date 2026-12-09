@@ -137,17 +137,7 @@ public sealed class ChatModelReranker : IRerankerClient
             var bestByIndex = new Dictionary<int, double>();
             foreach (var item in resultsElement.EnumerateArray())
             {
-                if (!item.TryGetProperty("index", out var indexEl) ||
-                    !item.TryGetProperty("relevance_score", out var scoreEl))
-                    continue;
-
-                if (indexEl.ValueKind != JsonValueKind.Number || !indexEl.TryGetInt32(out var index))
-                    continue;
-
-                if (scoreEl.ValueKind != JsonValueKind.Number || !scoreEl.TryGetDouble(out var score))
-                    continue;
-
-                if (index < 0 || index >= documentCount)
+                if (!TryParseResultItem(item, documentCount, out var index, out var score))
                     continue;
 
                 if (!bestByIndex.TryGetValue(index, out var existing) || score > existing)
@@ -174,5 +164,27 @@ public sealed class ChatModelReranker : IRerankerClient
                 $"Failed to parse model response as JSON: {ex.Message}",
                 chatResponse.RawResponseJson);
         }
+    }
+
+    private static bool TryParseResultItem(
+        JsonElement item,
+        int documentCount,
+        out int index,
+        out double score)
+    {
+        index = 0;
+        score = 0;
+
+        if (!item.TryGetProperty("index", out var indexEl) ||
+            !item.TryGetProperty("relevance_score", out var scoreEl))
+            return false;
+
+        if (indexEl.ValueKind != JsonValueKind.Number || !indexEl.TryGetInt32(out index))
+            return false;
+
+        if (scoreEl.ValueKind != JsonValueKind.Number || !scoreEl.TryGetDouble(out score))
+            return false;
+
+        return index >= 0 && index < documentCount;
     }
 }
