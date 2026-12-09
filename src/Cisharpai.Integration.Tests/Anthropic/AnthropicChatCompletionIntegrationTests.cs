@@ -35,7 +35,6 @@ public sealed class AnthropicChatCompletionIntegrationTests
         var request = new ChatCompletionRequest(
             Messages: [new LlmMessage(LlmRole.User, "Reply with exactly: hello followed by an haiku on something")],
             Model: model,
-            Temperature: 0,
             MaxTokens: 1024,
             IncludeRawResponse: true);
 
