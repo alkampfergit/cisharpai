@@ -958,6 +958,8 @@ await foreach (var chunk in pipeline.AskStreamingAsync("What is the refund polic
 
 If the chat client supports `IStreamingChatFeature`, chunks are streamed token-by-token. Otherwise, the pipeline falls back to a single-chunk response.
 
+`IGroundedChatFeature` has no streaming variant, so streaming always grounds the answer by injecting the packed chunks into the prompt (the same fallback used by clients without native grounding). Citations in `FinalResult` are parsed from the inline markers the model emits, even when the client supports native grounded chat.
+
 ### DI registration
 
 ```csharp
