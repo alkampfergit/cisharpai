@@ -213,7 +213,7 @@ public sealed class AnthropicGroundedChatTests
             .First(b => b.GetProperty("type").GetString() == "document");
 
         var source = firstDocBlock.GetProperty("source");
-        Assert.That(source.GetProperty("type").GetString(), Is.EqualTo("custom_content"));
+        Assert.That(source.GetProperty("type").GetString(), Is.EqualTo("content"));
 
         var sourceContent = source.GetProperty("content");
         Assert.That(sourceContent.GetArrayLength(), Is.EqualTo(2));

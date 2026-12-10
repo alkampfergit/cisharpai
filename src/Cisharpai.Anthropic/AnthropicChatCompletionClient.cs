@@ -474,7 +474,7 @@ public sealed partial class AnthropicChatCompletionClient : IChatCompletionClien
         {
             source = new AnthropicDocumentSource
             {
-                Type = "custom_content",
+                Type = "content",
                 Content = chunk.Data.Select(kvp => new AnthropicCustomContentBlock
                 {
                     Type = "text",

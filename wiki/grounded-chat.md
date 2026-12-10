@@ -373,7 +373,7 @@ var response = await groundedFeature.GetGroundedChatCompletionAsync(
 ### Anthropic
 - **Citation modes are binary**: Anthropic citations are enabled or disabled — there is no accuracy/speed tradeoff. `CitationMode.Fast` and `CitationMode.Accurate` are treated as `Enabled` with a logged warning.
 - **`CitationMode.SearchResult`**: Emits `search_result` blocks instead of `document` blocks. Citations come back as `search_result_location` with the caller's `Source` and `Title` passed through. Every `DocumentChunk` must have `Source` set; missing `Source` returns `IsSuccess=false`. Title goes into `CitationSource.Data["title"]`.
-- **PDF / base64 sources**: Only `text` and `custom_content` source types are mapped. Anthropic's richer source types (PDF base64 etc.) are reachable via `ExtraParameters` and may get first-class mapping in a future release.
+- **PDF / base64 sources**: Only `text` and `content` source types are mapped. Anthropic's richer source types (PDF base64 etc.) are reachable via `ExtraParameters` and may get first-class mapping in a future release.
 - **Offset granularity**: Each text block maps to one citation span. If a text block carries multiple citations from different documents, they share the same `Start`/`End` range; use `CitationSource.CitedText` to distinguish.
 
 ## Troubleshooting
