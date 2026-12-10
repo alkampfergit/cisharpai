@@ -28,6 +28,8 @@
     <ProjectReference Include="..\Cisharpai.Anthropic\Cisharpai.Anthropic.csproj" />
     <ProjectReference Include="..\Cisharpai.Azure\Cisharpai.Azure.csproj" />
     <ProjectReference Include="..\Cisharpai.Cohere\Cisharpai.Cohere.csproj" />
+    <ProjectReference Include="..\Cisharpai.Rag\Cisharpai.Rag.csproj" />
+    <ProjectReference Include="..\Cisharpai.Rag.OpenAi\Cisharpai.Rag.OpenAi.csproj" />
     <ProjectReference Include="..\Cisharpai.Tests.Common\Cisharpai.Tests.Common.csproj" />
   </ItemGroup>
 
