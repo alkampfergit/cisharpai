@@ -56,7 +56,7 @@ new DocumentChunk("doc-1", new Dictionary<string, string>
 ```
 
 **Cohere**: serialised as JSON into the `data` field.
-**Anthropic**: mapped to `custom_content` source type with one text content block per key-value pair.
+**Anthropic**: mapped to `content` source type with one text content block per key-value pair.
 
 ### Plain Text
 
