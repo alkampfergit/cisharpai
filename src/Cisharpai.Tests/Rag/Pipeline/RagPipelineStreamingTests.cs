@@ -46,6 +46,35 @@ public class RagPipelineStreamingTests
     }
 
     [Test]
+    public async Task AskStreamingAsync_ClientWithGroundedChat_InjectsRetrievedContextIntoPrompt()
+    {
+        // There is no streaming variant of IGroundedChatFeature, so streaming must inject the
+        // packed chunks into the prompt even when the client supports native grounded chat.
+        var retriever = new FakeRetriever { DefaultResponse = SampleChunks() };
+        var chatClient = new FakeChatCompletionClient();
+        chatClient.DefaultStreamingResponse =
+            FakeResponses.StreamingChunks("«cite:0»The capital ", "is Paris.«/cite»");
+
+        var pipeline = new RagPipelineBuilder()
+            .WithRetriever(retriever)
+            .WithChatClient(chatClient)
+            .Build();
+
+        var chunks = new List<RagStreamingChunk>();
+        await foreach (var chunk in pipeline.AskStreamingAsync("What is the capital?"))
+            chunks.Add(chunk);
+
+        var sentText = string.Join("\n", chatClient.ReceivedStreamingRequests.Single().Messages.Select(m => m.Content));
+        Assert.That(sentText, Does.Contain("The capital of France is Paris."));
+        Assert.That(sentText, Does.Contain("Paris is known for the Eiffel Tower."));
+
+        var final = chunks[^1].FinalResult;
+        Assert.That(final, Is.Not.Null);
+        Assert.That(final!.Answer, Is.EqualTo("The capital is Paris."));
+        Assert.That(final.Citations, Has.Count.EqualTo(1));
+    }
+
+    [Test]
     public async Task AskStreamingAsync_NoStreamingFeature_FallsBackToSingleChunk()
     {
         var retriever = new FakeRetriever { DefaultResponse = SampleChunks() };

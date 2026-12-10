@@ -139,8 +139,8 @@ internal sealed class ConversationalRagPipeline : IRagPipeline
             yield break;
         }
 
-        var usesFallbackMarkers = packed.Count > 0
-                                  && _chatClient.Features.Get<IGroundedChatFeature>() is null;
+        // IGroundedChatFeature has no streaming variant, so streaming always grounds via prompt injection.
+        var usesFallbackMarkers = packed.Count > 0;
         var documents = usesFallbackMarkers ? ChunksToDocuments(packed) : [];
         var streamRequest = BuildStreamingChatRequest(query, packed, options);
         var fullContent = new StringBuilder();
@@ -426,14 +426,12 @@ internal sealed class ConversationalRagPipeline : IRagPipeline
             Temperature: options.Temperature);
     }
 
-    private ChatCompletionRequest BuildStreamingChatRequest(
+    private static ChatCompletionRequest BuildStreamingChatRequest(
         string query,
         IReadOnlyList<ScoredChunk> packedChunks,
         RagPipelineOptions options)
     {
-        var hasGroundedChat = _chatClient!.Features.Get<IGroundedChatFeature>() is not null;
-
-        if (hasGroundedChat || packedChunks.Count == 0)
+        if (packedChunks.Count == 0)
             return BuildPlainChatRequest(query, options);
 
         var messages = BuildMessagesWithContext(query, packedChunks, options);
