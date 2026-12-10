@@ -4,6 +4,8 @@ This file is included in the NuGet packages. Keep a single line for each user-fa
 
 ## Unreleased
 
+- Fixed `Cisharpai.Rag` `IRagPipeline.AskStreamingAsync`: with chat clients that support native grounded chat (OpenAI, Azure OpenAI, Anthropic, Cohere) the retrieved context was never sent to the model; streaming now always injects the packed chunks into the prompt and parses citation markers.
+- Fixed Anthropic grounded chat with key-value `DocumentChunk.Data`: the document source type is now `content` (was `custom_content`, which the Anthropic API rejects with HTTP 400).
 - `Cisharpai.Rag` chat-model reranker: new `ChatModelReranker` implements `IRerankerClient` using any `IChatCompletionClient` with `IJsonOutputFeature` — a universal reranking fallback for providers without a dedicated rerank API. Configurable via `ChatModelRerankerOptions` (system prompt, temperature, model override). DI: `services.AddChatModelReranker()`.
 - Added Claude 5.x model constants (`ClaudeOpus5_5`, `ClaudeSonnet5_5`, `ClaudeHaiku5_5`, `ClaudeOpus5`, `ClaudeSonnet5`) to `AnthropicModels.Chat`; marked retired `ClaudeSonnet4_5` as `[Obsolete]`.
 - **BREAKING** `Cisharpai.Rag` retrieval contract now uses `IRetriever.RetrieveAsync(string query, RetrievalOptions options, CancellationToken)` with portable `TopK`/`MinScore`/`MetadataEquals` filters plus optional provider-specific `ProviderQuery`; `InMemoryRetriever`, OpenAI hosted retrieval, pipeline integration, and `FakeRetriever` have been updated to honor common options and reject unsupported provider-query extensions with clear errors.
