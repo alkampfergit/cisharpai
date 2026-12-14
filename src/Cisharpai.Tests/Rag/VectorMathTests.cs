@@ -55,8 +55,10 @@ public class VectorMathTests
     [Test]
     public void DotProduct_IReadOnlyList_NonArrayList_ComputesCorrectly()
     {
-        IReadOnlyList<float> a = [2f, 3f];
-        IReadOnlyList<float> b = [4f, 5f];
+#pragma warning disable IDE0028
+        IReadOnlyList<float> a = new List<float> { 2f, 3f };
+        IReadOnlyList<float> b = new List<float> { 4f, 5f };
+#pragma warning restore IDE0028
         Assert.That(VectorMath.DotProduct(a, b), Is.EqualTo(23f));
     }
 
@@ -146,8 +148,10 @@ public class VectorMathTests
     [Test]
     public void CosineSimilarity_IReadOnlyList_NonArrayList_ComputesCorrectly()
     {
-        IReadOnlyList<float> a = [3f, 4f];
-        IReadOnlyList<float> b = [3f, 4f];
+#pragma warning disable IDE0028
+        IReadOnlyList<float> a = new List<float> { 3f, 4f };
+        IReadOnlyList<float> b = new List<float> { 3f, 4f };
+#pragma warning restore IDE0028
         Assert.That(VectorMath.CosineSimilarity(a, b), Is.EqualTo(1f).Within(1e-6f));
     }
 
@@ -247,7 +251,9 @@ public class VectorMathTests
     [Test]
     public void Normalize_IReadOnlyList_NonArrayList_ReturnsUnitVector()
     {
-        IReadOnlyList<float> v = [3f, 4f];
+#pragma warning disable IDE0028
+        IReadOnlyList<float> v = new List<float> { 3f, 4f };
+#pragma warning restore IDE0028
         var result = VectorMath.Normalize(v);
         Assert.Multiple(() =>
         {
@@ -420,12 +426,14 @@ public class VectorMathTests
     [Test]
     public void TopK_IReadOnlyList_NonArrayList_ComputesCorrectly()
     {
-        IReadOnlyList<float> query = [1f, 0f];
-        IReadOnlyList<float[]> candidates =
-        [
+#pragma warning disable IDE0028
+        IReadOnlyList<float> query = new List<float> { 1f, 0f };
+        IReadOnlyList<float[]> candidates = new List<float[]>
+        {
             new[] { 0f, 1f },
             new[] { 1f, 0f },
-        ];
+        };
+#pragma warning restore IDE0028
 
         var results = VectorMath.TopK(query, candidates, 1);
         Assert.That(results[0].Index, Is.EqualTo(1));
@@ -445,13 +453,15 @@ public class VectorMathTests
     [Test]
     public void TopK_NullCandidate_IReadOnlyList_ThrowsWithIndex()
     {
-        IReadOnlyList<float> query = [1f, 0f];
-        IReadOnlyList<float[]> candidates =
-        [
+#pragma warning disable IDE0028
+        IReadOnlyList<float> query = new List<float> { 1f, 0f };
+        IReadOnlyList<float[]> candidates = new List<float[]>
+        {
             new[] { 1f, 0f },
             null!,
             new[] { 0f, 1f },
-        ];
+        };
+#pragma warning restore IDE0028
 
         var ex = Assert.Throws<ArgumentNullException>(
             () => VectorMath.TopK(query, candidates, 1));
