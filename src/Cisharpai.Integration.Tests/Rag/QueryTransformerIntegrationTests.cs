@@ -42,7 +42,7 @@ public sealed class QueryTransformerIntegrationTests
         var result = await transformer.TransformAsync(query);
 
         Assert.That(result, Does.Contain(query));
-        Assert.That(result.Count, Is.InRange(2, 4));
+        Assert.That(result, Has.Count.InRange(2, 4));
         Assert.That(result, Has.All.Not.Empty);
         Assert.That(result, Is.Unique);
     }
@@ -57,7 +57,7 @@ public sealed class QueryTransformerIntegrationTests
 
         Assert.That(result, Has.Count.EqualTo(1));
         Assert.That(result[0], Is.Not.EqualTo(query));
-        Assert.That(result[0].Length, Is.GreaterThan(query.Length));
+        Assert.That(result[0], Has.Length.GreaterThan(query.Length));
     }
 
     [Test]
@@ -82,7 +82,7 @@ public sealed class QueryTransformerIntegrationTests
 
         var result = await composite.TransformAsync("hmm so which museum in Paris has the Mona Lisa?");
 
-        Assert.That(result.Count, Is.GreaterThanOrEqualTo(2));
+        Assert.That(result, Has.Count.GreaterThanOrEqualTo(2));
         Assert.That(result, Has.All.Not.Empty);
     }
 
