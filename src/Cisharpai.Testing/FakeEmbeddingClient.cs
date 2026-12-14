@@ -18,9 +18,9 @@ public sealed class FakeEmbeddingClient :
     private readonly Queue<EmbeddingResponse> _imageResponses = new();
     private readonly Queue<EmbeddingResponse> _multimodalResponses = new();
 
-    private readonly List<EmbeddingRequest> _receivedRequests = new();
-    private readonly List<(string ImagePath, string Model)> _receivedImageRequests = new();
-    private readonly List<IReadOnlyList<MultimodalEmbeddingInput>> _receivedMultimodalRequests = new();
+    private readonly List<EmbeddingRequest> _receivedRequests = [];
+    private readonly List<(string ImagePath, string Model)> _receivedImageRequests = [];
+    private readonly List<IReadOnlyList<MultimodalEmbeddingInput>> _receivedMultimodalRequests = [];
 
     public FakeEmbeddingClient(FakeEmbeddingFeatures enabledFeatures = FakeEmbeddingFeatures.All)
     {

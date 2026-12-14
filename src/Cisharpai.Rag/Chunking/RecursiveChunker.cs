@@ -255,8 +255,10 @@ public sealed class RecursiveChunker : ITextChunker
         if (_options.ChunkOverlap == 0 || rawChunks.Count <= 1)
             return rawChunks.ConvertAll(c => (c.Start, c.End));
 
-        var result = new List<(int Start, int End)>(rawChunks.Count);
-        result.Add((rawChunks[0].Start, rawChunks[0].End));
+        var result = new List<(int Start, int End)>(rawChunks.Count)
+        {
+            (rawChunks[0].Start, rawChunks[0].End)
+        };
 
         for (var i = 1; i < rawChunks.Count; i++)
         {
