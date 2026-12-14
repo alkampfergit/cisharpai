@@ -10,7 +10,7 @@ namespace Cisharpai.Testing;
 public sealed class FakeRerankerClient : IRerankerClient
 {
     private readonly Queue<RerankResponse> _responses = new();
-    private readonly List<RerankRequest> _receivedRequests = new();
+    private readonly List<RerankRequest> _receivedRequests = [];
 
     public FakeRerankerClient()
     {

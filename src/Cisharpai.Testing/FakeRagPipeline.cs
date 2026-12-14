@@ -11,8 +11,8 @@ public sealed class FakeRagPipeline : IRagPipeline
 {
     private readonly Queue<RagResult> _responses = new();
     private readonly Queue<IReadOnlyList<RagStreamingChunk>> _streamingResponses = new();
-    private readonly List<(string Query, RagPipelineOptions? Options)> _receivedQueries = new();
-    private readonly List<(string Query, RagPipelineOptions? Options)> _receivedStreamingQueries = new();
+    private readonly List<(string Query, RagPipelineOptions? Options)> _receivedQueries = [];
+    private readonly List<(string Query, RagPipelineOptions? Options)> _receivedStreamingQueries = [];
 
     // --- Response configuration ---
 

@@ -445,8 +445,10 @@ internal sealed class ConversationalRagPipeline : IRagPipeline
         string query,
         RagPipelineOptions options)
     {
-        var messages = new List<LlmMessage>();
-        messages.Add(new LlmMessage(LlmRole.System, options.SystemPrompt ?? DefaultSystemPrompt));
+        var messages = new List<LlmMessage>
+        {
+            new(LlmRole.System, options.SystemPrompt ?? DefaultSystemPrompt)
+        };
 
         if (options.ConversationHistory is { Count: > 0 })
             messages.AddRange(options.ConversationHistory);

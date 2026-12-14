@@ -9,7 +9,7 @@ namespace Cisharpai.Testing;
 public sealed class FakeQueryTransformer : IQueryTransformer
 {
     private readonly Queue<IReadOnlyList<string>> _responses = new();
-    private readonly List<string> _receivedQueries = new();
+    private readonly List<string> _receivedQueries = [];
 
     // --- Response configuration ---
 

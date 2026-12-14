@@ -7,7 +7,7 @@ namespace Cisharpai.Testing;
 public sealed class FakeTokenCounter : ITokenCounter
 {
     private readonly Queue<int> _responses = new();
-    private readonly List<string> _receivedTexts = new();
+    private readonly List<string> _receivedTexts = [];
 
     // --- Response configuration ---
 

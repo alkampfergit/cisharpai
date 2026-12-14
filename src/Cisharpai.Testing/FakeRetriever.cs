@@ -10,7 +10,7 @@ namespace Cisharpai.Testing;
 public sealed class FakeRetriever : IRetriever
 {
     private readonly Queue<IReadOnlyList<ScoredChunk>> _responses = new();
-    private readonly List<(string Query, RetrievalOptions Options)> _receivedQueries = new();
+    private readonly List<(string Query, RetrievalOptions Options)> _receivedQueries = [];
 
     // --- Response configuration ---
 

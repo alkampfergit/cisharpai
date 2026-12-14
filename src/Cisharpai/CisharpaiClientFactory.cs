@@ -10,7 +10,7 @@ internal sealed class CisharpaiClientFactory : ICisharpaiClientFactory
         IEnumerable<IClientFactoryProvider> providers)
     {
         _serviceProvider = serviceProvider;
-        _providers = new Dictionary<CisharpaiProvider, IClientFactoryProvider>();
+        _providers = [];
         foreach (var provider in providers)
         {
             _providers[provider.Provider] = provider;

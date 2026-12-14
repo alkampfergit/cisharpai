@@ -22,7 +22,7 @@ public sealed class InMemoryRetriever : IRetriever
     private readonly IEmbeddingClient _embeddingClient;
     private readonly string? _model;
     private readonly object _gate = new();
-    private readonly List<(TextChunk Chunk, float[] Vector)> _store = new();
+    private readonly List<(TextChunk Chunk, float[] Vector)> _store = [];
 
     /// <param name="embeddingClient">Client used to embed the query at retrieval time.</param>
     /// <param name="model">Optional model name passed to the embedding client. When null, the provider's default is used.</param>

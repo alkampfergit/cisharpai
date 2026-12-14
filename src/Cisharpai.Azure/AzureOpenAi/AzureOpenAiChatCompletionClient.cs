@@ -527,7 +527,7 @@ public sealed class AzureOpenAiChatCompletionClient : IChatCompletionClient, IJs
         var providerRequest = new AzureOpenAiResponsesApiRequest
         {
             MaxOutputTokens = request.MaxTokens,
-            Input = new List<object>(await MapMessagesAsync(request.Messages, cancellationToken)),
+            Input = [.. await MapMessagesAsync(request.Messages, cancellationToken)],
             Reasoning = (request.ReasoningEffort ?? _options.ReasoningEffort) is { } effort
                 ? new AzureOpenAiResponsesReasoningOption { Effort = effort }
                 : null,
@@ -554,7 +554,7 @@ public sealed class AzureOpenAiChatCompletionClient : IChatCompletionClient, IJs
         var providerRequest = new AzureOpenAiResponsesApiRequest
         {
             MaxOutputTokens = request.MaxTokens,
-            Input = new List<object>(await MapMessagesAsync(messages, cancellationToken)),
+            Input = [.. await MapMessagesAsync(messages, cancellationToken)],
             Reasoning = (request.ReasoningEffort ?? _options.ReasoningEffort) is { } effort
                 ? new AzureOpenAiResponsesReasoningOption { Effort = effort }
                 : null,
@@ -597,7 +597,7 @@ public sealed class AzureOpenAiChatCompletionClient : IChatCompletionClient, IJs
         var providerRequest = new AzureOpenAiResponsesApiRequest
         {
             MaxOutputTokens = request.MaxTokens,
-            Input = new List<object>(await MapMessagesAsync(request.Messages, cancellationToken)),
+            Input = [.. await MapMessagesAsync(request.Messages, cancellationToken)],
             Stream = true,
             Reasoning = (request.ReasoningEffort ?? _options.ReasoningEffort) is { } effort
                 ? new AzureOpenAiResponsesReasoningOption { Effort = effort }

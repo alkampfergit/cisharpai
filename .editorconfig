@@ -1,5 +1,10 @@
 root = true
 
+# All C# files
+[*.cs]
+# Use collection expressions (IDE0028) — SonarCloud flags this; catch locally
+dotnet_diagnostic.IDE0028.severity = warning
+
 # Test files
 [**/*Tests.cs]
 # NUnit convention uses underscores in test method names (Method_Scenario_Expected)
