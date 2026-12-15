@@ -85,13 +85,27 @@ var claude = sp.GetRequiredKeyedService<IChatCompletionClient>("anthropic");
 
 ## How do I handle streaming timeouts?
 
-Chain `.AddCisharpaiStreamingResilienceHandler()` on the `IHttpClientBuilder` returned by the provider's DI extension. This disables per-attempt and total request timeouts for that provider's HttpClient:
+### Static `Create(...)` APIs
+
+Register a named HttpClient with the streaming resilience handler. This sets per-attempt and total request timeouts to infinite so long-running SSE streams are not cut off:
 
 ```csharp
-// For static Create(...) APIs:
-services.AddHttpClient("cisharpai").AddCisharpaiStreamingResilienceHandler();
-
-// For DI-registered clients (recommended):
-services.AddOpenAiClient(o => { o.ApiKey = "sk-..."; })
+services.AddHttpClient("cisharpai")
     .AddCisharpaiStreamingResilienceHandler();
 ```
+
+### DI-registered clients
+
+Provider DI extensions (e.g., `AddOpenAiClient`) already call `AddCisharpaiResilienceHandler()` internally (60 s attempt / 90 s total timeouts) and set `HttpClient.Timeout` (2 minutes for OpenAI). Chaining `AddCisharpaiStreamingResilienceHandler()` on the returned builder adds a **second** resilience pipeline — it does not replace the existing one, so the original timeouts still apply.
+
+To support long-running streams with DI clients, configure the HttpClient timeout directly and avoid stacking a second resilience handler:
+
+```csharp
+services.AddOpenAiClient(o => { o.ApiKey = "sk-..."; })
+    .ConfigureHttpClient(client =>
+    {
+        client.Timeout = Timeout.InfiniteTimeSpan;
+    });
+```
+
+> **Note:** This extends the `HttpClient.Timeout` but does not remove the resilience handler's 60/90 s timeouts. For fully unbounded streams, the provider DI extensions would need a streaming-handler configuration path — this is a current library limitation. For now, the static `Create(...)` path with `AddCisharpaiStreamingResilienceHandler()` is the most reliable way to support unbounded streams.
