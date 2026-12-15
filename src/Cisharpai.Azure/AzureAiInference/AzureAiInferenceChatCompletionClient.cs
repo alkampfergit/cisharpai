@@ -30,7 +30,9 @@ public sealed class AzureAiInferenceChatCompletionClient : IChatCompletionClient
     public AzureAiInferenceChatCompletionClient(
         HttpClient httpClient,
         AzureAiInferenceClientOptions options,
-        ILoggerFactory? loggerFactory = null)
+        ILoggerFactory? loggerFactory = null,
+        ITokenCounter? tokenCounter = null,
+        bool isTokenCountApproximate = true)
     {
         _client = new LlmHttpClient(httpClient, logger: loggerFactory?.CreateLogger<LlmHttpClient>());
         _options = options;
@@ -40,6 +42,8 @@ public sealed class AzureAiInferenceChatCompletionClient : IChatCompletionClient
         features.Set<IToolCallingFeature>(this);
         features.Set<IStreamingChatFeature>(this);
         features.Set<IGroundedChatFeature>(this);
+        if (tokenCounter is not null)
+            features.Set<ITokenCountingFeature>(new TokenCountingFeature(tokenCounter, isTokenCountApproximate));
         Features = features;
     }
 
@@ -48,14 +52,16 @@ public sealed class AzureAiInferenceChatCompletionClient : IChatCompletionClient
         AzureAiInferenceClientOptions options,
         TokenCredential? credential = null,
         string handlerName = "cisharpai",
-        ILoggerFactory? loggerFactory = null)
+        ILoggerFactory? loggerFactory = null,
+        ITokenCounter? tokenCounter = null,
+        bool isTokenCountApproximate = true)
     {
         var http = new HttpClient(new AzureAuthenticationHandler(options, credential) { InnerHandler = handlerFactory.CreateHandler(handlerName) })
         {
             BaseAddress = new Uri(options.Endpoint),
             Timeout = TimeSpan.FromMinutes(2)
         };
-        return new AzureAiInferenceChatCompletionClient(http, options, loggerFactory);
+        return new AzureAiInferenceChatCompletionClient(http, options, loggerFactory, tokenCounter, isTokenCountApproximate);
     }
 
     public async Task<ChatCompletionResponse> GetChatCompletionAsync(

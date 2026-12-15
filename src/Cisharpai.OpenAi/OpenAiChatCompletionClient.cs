@@ -24,7 +24,7 @@ public sealed class OpenAiChatCompletionClient : IChatCompletionClient, IJsonOut
 
     public IFeatureCollection Features { get; }
 
-    public OpenAiChatCompletionClient(HttpClient httpClient, OpenAiClientOptions options, ILoggerFactory? loggerFactory = null)
+    public OpenAiChatCompletionClient(HttpClient httpClient, OpenAiClientOptions options, ILoggerFactory? loggerFactory = null, ITokenCounter? tokenCounter = null)
     {
         _client = new LlmHttpClient(httpClient, logger: loggerFactory?.CreateLogger<LlmHttpClient>());
         _options = options;
@@ -35,6 +35,8 @@ public sealed class OpenAiChatCompletionClient : IChatCompletionClient, IJsonOut
         features.Set<IStreamingChatFeature>(this);
         features.Set<IGroundedChatFeature>(this);
         features.Set<IWebSearchFeature>(this);
+        if (tokenCounter is not null)
+            features.Set<ITokenCountingFeature>(new TokenCountingFeature(tokenCounter));
         Features = features;
     }
 
@@ -42,14 +44,15 @@ public sealed class OpenAiChatCompletionClient : IChatCompletionClient, IJsonOut
         IHttpMessageHandlerFactory handlerFactory,
         OpenAiClientOptions options,
         string handlerName = "cisharpai",
-        ILoggerFactory? loggerFactory = null)
+        ILoggerFactory? loggerFactory = null,
+        ITokenCounter? tokenCounter = null)
     {
         var http = new HttpClient(new OpenAiAuthenticationHandler(options) { InnerHandler = handlerFactory.CreateHandler(handlerName) })
         {
             BaseAddress = new Uri(options.BaseUrl),
             Timeout = TimeSpan.FromMinutes(2)
         };
-        return new OpenAiChatCompletionClient(http, options, loggerFactory);
+        return new OpenAiChatCompletionClient(http, options, loggerFactory, tokenCounter);
     }
 
     public async Task<ChatCompletionResponse> GetChatCompletionAsync(

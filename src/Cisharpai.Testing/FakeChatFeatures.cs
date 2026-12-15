@@ -13,5 +13,6 @@ public enum FakeChatFeatures
     GroundedChat = 1 << 3,
     PromptCaching = 1 << 4,
     WebSearch = 1 << 5,
-    All = Streaming | ToolCalling | JsonOutput | GroundedChat | PromptCaching | WebSearch
+    TokenCounting = 1 << 6,
+    All = Streaming | ToolCalling | JsonOutput | GroundedChat | PromptCaching | WebSearch | TokenCounting
 }

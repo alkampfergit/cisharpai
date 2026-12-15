@@ -43,6 +43,7 @@ Cisharpai is a unified .NET client library providing a single `IChatCompletionCl
 - [Grounded Chat (RAG)](grounded-chat.md) — document grounding with citations via `IGroundedChatFeature` (all providers)
 - [Web Search](web-search.md) — provider-hosted server-side web search with cited answers via `IWebSearchFeature` (Anthropic, OpenAI GPT-5)
 - [Prompt Caching](prompt-caching.md) — cache usage reporting (all providers) and explicit cache control via `IPromptCachingFeature` (Anthropic)
+- [Token Counting](token-counting.md) — count tokens on chat clients via `ITokenCountingFeature`
 
 ### Operations
 

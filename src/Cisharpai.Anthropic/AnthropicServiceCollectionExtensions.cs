@@ -24,7 +24,8 @@ public static class AnthropicServiceCollectionExtensions
             new AnthropicChatCompletionClient(
                 sp.GetRequiredService<IHttpClientFactory>().CreateClient(typeof(AnthropicChatCompletionClient).Name),
                 options,
-                sp.GetService<ILoggerFactory>()));
+                sp.GetService<ILoggerFactory>(),
+                sp.GetService<ITokenCounter>()));
 
         services.AddSingleton<IChatCompletionClient>(sp =>
             sp.GetRequiredService<AnthropicChatCompletionClient>());
@@ -54,10 +55,70 @@ public static class AnthropicServiceCollectionExtensions
             new AnthropicChatCompletionClient(
                 sp.GetRequiredService<IHttpClientFactory>().CreateClient(clientName),
                 options,
-                sp.GetService<ILoggerFactory>()));
+                sp.GetService<ILoggerFactory>(),
+                sp.GetKeyedService<ITokenCounter>(key)));
 
         services.AddKeyedSingleton<IChatCompletionClient>(key, (sp, k) =>
             sp.GetRequiredKeyedService<AnthropicChatCompletionClient>(k));
+
+        return builder;
+    }
+
+    public static IHttpClientBuilder AddAnthropicTokenCounter(
+        this IServiceCollection services,
+        Action<AnthropicClientOptions> configure)
+    {
+        var options = new AnthropicClientOptions();
+        configure(options);
+
+        var builder = services.AddHttpClient<AnthropicTokenCounter>(client =>
+            {
+                client.BaseAddress = new Uri(options.BaseUrl);
+                client.Timeout = TimeSpan.FromMinutes(2);
+            })
+            .AddHttpMessageHandler(() => new AnthropicAuthenticationHandler(options));
+
+        builder.AddCisharpaiResilienceHandler();
+
+        services.AddTransient(sp =>
+            new AnthropicTokenCounter(
+                sp.GetRequiredService<IHttpClientFactory>().CreateClient(typeof(AnthropicTokenCounter).Name),
+                options,
+                sp.GetService<ILoggerFactory>()));
+
+        services.AddSingleton<ITokenCounter>(sp =>
+            sp.GetRequiredService<AnthropicTokenCounter>());
+
+        return builder;
+    }
+
+    public static IHttpClientBuilder AddAnthropicTokenCounter(
+        this IServiceCollection services,
+        string key,
+        Action<AnthropicClientOptions> configure)
+    {
+        var options = new AnthropicClientOptions();
+        configure(options);
+
+        var clientName = $"{nameof(AnthropicTokenCounter)}_{key}";
+
+        var builder = services.AddHttpClient(clientName, client =>
+            {
+                client.BaseAddress = new Uri(options.BaseUrl);
+                client.Timeout = TimeSpan.FromMinutes(2);
+            })
+            .AddHttpMessageHandler(() => new AnthropicAuthenticationHandler(options));
+
+        builder.AddCisharpaiResilienceHandler();
+
+        services.AddKeyedTransient<AnthropicTokenCounter>(key, (sp, _) =>
+            new AnthropicTokenCounter(
+                sp.GetRequiredService<IHttpClientFactory>().CreateClient(clientName),
+                options,
+                sp.GetService<ILoggerFactory>()));
+
+        services.AddKeyedSingleton<ITokenCounter>(key, (sp, k) =>
+            sp.GetRequiredKeyedService<AnthropicTokenCounter>(k));
 
         return builder;
     }

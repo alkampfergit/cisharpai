@@ -25,7 +25,8 @@ public static class OpenAiServiceCollectionExtensions
             new OpenAiChatCompletionClient(
                 sp.GetRequiredService<IHttpClientFactory>().CreateClient(typeof(OpenAiChatCompletionClient).Name),
                 options,
-                sp.GetService<ILoggerFactory>()));
+                sp.GetService<ILoggerFactory>(),
+                sp.GetService<ITokenCounter>()));
 
         services.AddSingleton<IChatCompletionClient>(sp =>
             sp.GetRequiredService<OpenAiChatCompletionClient>());
@@ -56,7 +57,8 @@ public static class OpenAiServiceCollectionExtensions
             new OpenAiChatCompletionClient(
                 sp.GetRequiredService<IHttpClientFactory>().CreateClient(clientName),
                 options,
-                sp.GetService<ILoggerFactory>()));
+                sp.GetService<ILoggerFactory>(),
+                sp.GetKeyedService<ITokenCounter>(key)));
 
         services.AddKeyedSingleton<IChatCompletionClient>(key, (sp, k) =>
             sp.GetRequiredKeyedService<OpenAiChatCompletionClient>(k));

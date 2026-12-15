@@ -12,6 +12,7 @@ This page lists every feature supported by each provider integration in Cisharpa
 | Text Embeddings | `IEmbeddingClient` | Generate vector embeddings from text |
 | Reranking | `IRerankerClient` | Reorder candidate documents by relevance to a query |
 | Token Counting | `ITokenCounter` | Count tokens in a string for a specific model's tokenizer |
+| Token Counting (Feature) | `ITokenCountingFeature` | Token counting as an optional chat-client feature; wraps `ITokenCounter` with `IsApproximate` flag |
 | RAG Ingestion | `IRagIngestionPipeline` (`Cisharpai.Rag`) | Fixed-size chunking and bulk float embeddings with per-provider batch ceilings, bounded concurrency and retry |
 | JSON Output | `IJsonOutputFeature` | Force JSON Mode or Structured Outputs on chat responses |
 | Image Embeddings | `IImageEmbeddingFeature` | Generate vector embeddings from a single image |
@@ -34,6 +35,7 @@ This page lists every feature supported by each provider integration in Cisharpa
 | Text Embeddings | Yes | Yes | Yes | -- | Yes |
 | Reranking | -- | -- | -- | -- | Yes |
 | Token Counting | Local* | Local* | -- | -- | API only |
+| Token Counting (Feature) | Yes | Yes | Yes (approx) | Yes | Yes |
 | RAG Ingestion | Yes | Yes | Yes | -- | Yes |
 | JSON Mode | Yes | Yes | Yes | Yes | Yes |
 | Structured Outputs | Yes | Yes | Yes | Yes | Yes |
@@ -182,6 +184,12 @@ if (embedClient.Features.Get<IImageEmbeddingFeature>() is { } imageFeature)
 if (embedClient.Features.Get<IMultimodalEmbeddingFeature>() is { } multimodalFeature)
 {
     var response = await multimodalFeature.GetMultimodalEmbeddingsAsync(inputs, model);
+}
+
+// Token counting
+if (chatClient.Features.Get<ITokenCountingFeature>() is { } tokenFeature)
+{
+    int tokens = await tokenFeature.CountTokensAsync("How many tokens?");
 }
 
 // Grounded chat (RAG)

@@ -104,6 +104,7 @@ fake.ReceivedGroundedChatRequests  // grounded chat requests
 fake.ReceivedWebSearchRequests     // web search requests (includes WebSearchOptions)
 fake.ReceivedPromptCachingRequests // prompt caching requests
 fake.ReceivedStreamingRequests     // streaming requests
+fake.ReceivedTokenCountTexts       // token counting input texts
 ```
 
 ### CallCount & Reset
@@ -145,7 +146,7 @@ var fake = new FakeChatCompletionClient(FakeChatFeatures.All);
 var fake = new FakeChatCompletionClient(FakeChatFeatures.None);
 ```
 
-**FakeChatFeatures:** `Streaming`, `ToolCalling`, `JsonOutput`, `GroundedChat`, `PromptCaching`, `WebSearch`, `All`, `None`
+**FakeChatFeatures:** `Streaming`, `ToolCalling`, `JsonOutput`, `GroundedChat`, `PromptCaching`, `WebSearch`, `TokenCounting`, `All`, `None`
 
 **FakeEmbeddingFeatures:** `ImageEmbedding`, `MultimodalEmbedding`, `All`, `None`
 

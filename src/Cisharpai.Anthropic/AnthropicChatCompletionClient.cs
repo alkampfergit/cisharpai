@@ -26,7 +26,7 @@ public sealed partial class AnthropicChatCompletionClient : IChatCompletionClien
 
     public IFeatureCollection Features { get; }
 
-    public AnthropicChatCompletionClient(HttpClient httpClient, AnthropicClientOptions options, ILoggerFactory? loggerFactory = null)
+    public AnthropicChatCompletionClient(HttpClient httpClient, AnthropicClientOptions options, ILoggerFactory? loggerFactory = null, ITokenCounter? tokenCounter = null)
     {
         _client = new LlmHttpClient(httpClient, logger: loggerFactory?.CreateLogger<LlmHttpClient>());
         _options = options;
@@ -39,6 +39,8 @@ public sealed partial class AnthropicChatCompletionClient : IChatCompletionClien
         features.Set<IGroundedChatFeature>(this);
         features.Set<IPromptCachingFeature>(this);
         features.Set<IWebSearchFeature>(this);
+        if (tokenCounter is not null)
+            features.Set<ITokenCountingFeature>(new TokenCountingFeature(tokenCounter));
         Features = features;
     }
 
@@ -46,14 +48,15 @@ public sealed partial class AnthropicChatCompletionClient : IChatCompletionClien
         IHttpMessageHandlerFactory handlerFactory,
         AnthropicClientOptions options,
         string handlerName = "cisharpai",
-        ILoggerFactory? loggerFactory = null)
+        ILoggerFactory? loggerFactory = null,
+        ITokenCounter? tokenCounter = null)
     {
         var http = new HttpClient(new AnthropicAuthenticationHandler(options) { InnerHandler = handlerFactory.CreateHandler(handlerName) })
         {
             BaseAddress = new Uri(options.BaseUrl),
             Timeout = TimeSpan.FromMinutes(2)
         };
-        return new AnthropicChatCompletionClient(http, options, loggerFactory);
+        return new AnthropicChatCompletionClient(http, options, loggerFactory, tokenCounter);
     }
 
     public async Task<ChatCompletionResponse> GetChatCompletionAsync(

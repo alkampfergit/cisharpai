@@ -28,8 +28,9 @@ public sealed class OpenAiClientFactoryProvider : IClientFactoryProvider
         var options = MapToOptions(config);
         var httpClient = CreateHttpClient(serviceProvider, ChatHttpClientName, config);
         var loggerFactory = serviceProvider.GetService<ILoggerFactory>();
+        var tokenCounter = serviceProvider.GetService<ITokenCounter>();
 
-        var client = new OpenAiChatCompletionClient(httpClient, options, loggerFactory);
+        var client = new OpenAiChatCompletionClient(httpClient, options, loggerFactory, tokenCounter);
         return CisharpaiClientFactoryResult<IChatCompletionClient>.Success(client);
     }
 

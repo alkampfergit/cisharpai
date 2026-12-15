@@ -24,7 +24,7 @@ public sealed partial class CohereChatCompletionClient : IChatCompletionClient, 
 
     public IFeatureCollection Features { get; }
 
-    public CohereChatCompletionClient(HttpClient httpClient, CohereClientOptions options, ILoggerFactory? loggerFactory = null)
+    public CohereChatCompletionClient(HttpClient httpClient, CohereClientOptions options, ILoggerFactory? loggerFactory = null, ITokenCounter? tokenCounter = null)
     {
         _client = new LlmHttpClient(httpClient, new JsonSerializerOptions
         {
@@ -39,6 +39,8 @@ public sealed partial class CohereChatCompletionClient : IChatCompletionClient, 
         features.Set<IGroundedChatFeature>(this);
         features.Set<IToolCallingFeature>(this);
         features.Set<IStreamingChatFeature>(this);
+        if (tokenCounter is not null)
+            features.Set<ITokenCountingFeature>(new TokenCountingFeature(tokenCounter));
         Features = features;
     }
 
@@ -46,14 +48,15 @@ public sealed partial class CohereChatCompletionClient : IChatCompletionClient, 
         IHttpMessageHandlerFactory handlerFactory,
         CohereClientOptions options,
         string handlerName = "cisharpai",
-        ILoggerFactory? loggerFactory = null)
+        ILoggerFactory? loggerFactory = null,
+        ITokenCounter? tokenCounter = null)
     {
         var http = new HttpClient(new CohereAuthenticationHandler(options) { InnerHandler = handlerFactory.CreateHandler(handlerName) })
         {
             BaseAddress = new Uri(options.BaseUrl),
             Timeout = TimeSpan.FromMinutes(2)
         };
-        return new CohereChatCompletionClient(http, options, loggerFactory);
+        return new CohereChatCompletionClient(http, options, loggerFactory, tokenCounter);
     }
 
     public async Task<ChatCompletionResponse> GetChatCompletionAsync(

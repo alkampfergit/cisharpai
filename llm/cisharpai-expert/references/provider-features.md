@@ -8,6 +8,7 @@
 | Text Embeddings | Yes | Yes | Yes | -- | Yes |
 | Reranking | -- | -- | -- | -- | Yes |
 | Token Counting | Local* | Local* | -- | -- | API only |
+| Token Counting (Feature) | Yes | Yes | Yes (approx) | Yes | Yes |
 | JSON Mode | Yes | Yes | Yes | Yes | Yes |
 | Structured Outputs | Yes | Yes | Varies | Yes | Yes |
 | Image Embeddings | -- | -- | Yes | -- | Yes |
@@ -41,6 +42,7 @@ if (feature is not null)
 | `IPromptCachingFeature` | Explicit cache breakpoints (Anthropic only) |
 | `IWebSearchFeature` | Provider-hosted server-side web search with cited answers |
 | `IImageEmbeddingFeature` | Single image embedding |
+| `ITokenCountingFeature` | Token counting on chat clients (wraps `ITokenCounter`) |
 | `IMultimodalEmbeddingFeature` | Mixed text + image embedding |
 
 Reranking is not discovered through `Features` — it is the standalone `IRerankerClient`

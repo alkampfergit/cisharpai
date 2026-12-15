@@ -84,7 +84,8 @@ public static class CohereServiceCollectionExtensions
             new CohereChatCompletionClient(
                 sp.GetRequiredService<IHttpClientFactory>().CreateClient(typeof(CohereChatCompletionClient).Name),
                 options,
-                sp.GetService<ILoggerFactory>()));
+                sp.GetService<ILoggerFactory>(),
+                sp.GetService<ITokenCounter>()));
 
         services.AddSingleton<IChatCompletionClient>(sp =>
             sp.GetRequiredService<CohereChatCompletionClient>());
@@ -115,7 +116,8 @@ public static class CohereServiceCollectionExtensions
             new CohereChatCompletionClient(
                 sp.GetRequiredService<IHttpClientFactory>().CreateClient(clientName),
                 options,
-                sp.GetService<ILoggerFactory>()));
+                sp.GetService<ILoggerFactory>(),
+                sp.GetKeyedService<ITokenCounter>(key)));
 
         services.AddKeyedSingleton<IChatCompletionClient>(key, (sp, k) =>
             sp.GetRequiredKeyedService<CohereChatCompletionClient>(k));
