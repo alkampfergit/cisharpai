@@ -24,9 +24,11 @@ internal sealed class OpenAiTiktokenCounter : ITokenCounter
 
     internal static ITokenCounter? TryCreate(string? modelName)
     {
+        if (modelName is null) return null;
+
         try
         {
-            return new OpenAiTiktokenCounter(modelName ?? "gpt-4o");
+            return new OpenAiTiktokenCounter(modelName);
         }
         catch
         {
