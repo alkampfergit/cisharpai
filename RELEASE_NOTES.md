@@ -4,7 +4,7 @@ This file is included in the NuGet packages. Keep a single line for each user-fa
 
 ## Unreleased
 
-- `ITokenCountingFeature`: token counting as an optional chat-client feature — all 5 providers register it when an `ITokenCounter` is supplied at construction. New `AnthropicTokenCounter` backed by `POST /v1/messages/count_tokens`. DI: `AddAnthropicTokenCounter()`.
+- `ITokenCountingFeature`: token counting as an optional chat-client feature — all 5 providers auto-register the appropriate tokenizer when `DefaultModel` is set, with zero extra configuration. OpenAI/Azure OpenAI use local tiktoken, Anthropic calls `POST /v1/messages/count_tokens`, Cohere calls `POST /v2/tokenize`, Azure AI Inference falls back to tiktoken with `IsApproximate=true`. Explicit `ITokenCounter` in DI takes precedence. New `AnthropicTokenCounter` backed by the count_tokens API. DI: `AddAnthropicTokenCounter()` still available for standalone use.
 
 ## 0.5.0
 

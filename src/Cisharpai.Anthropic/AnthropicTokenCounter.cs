@@ -40,13 +40,18 @@ public sealed class AnthropicTokenCounter : ITokenCounter
     }
 
     /// <inheritdoc />
-    public async ValueTask<int> CountAsync(string text, CancellationToken cancellationToken = default)
+    public ValueTask<int> CountAsync(string text, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(text);
 
         if (text.Length == 0)
-            return 0;
+            return new ValueTask<int>(0);
 
+        return CountCoreAsync(text, cancellationToken);
+    }
+
+    private async ValueTask<int> CountCoreAsync(string text, CancellationToken cancellationToken)
+    {
         var request = new AnthropicTokenCountRequest
         {
             Model = _model,

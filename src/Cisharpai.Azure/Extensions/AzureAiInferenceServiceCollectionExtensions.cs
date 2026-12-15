@@ -38,7 +38,8 @@ public static class AzureAiInferenceServiceCollectionExtensions
                 sp.GetRequiredService<IHttpClientFactory>().CreateClient(typeof(AzureAiInferenceChatCompletionClient).Name),
                 options,
                 sp.GetService<ILoggerFactory>(),
-                sp.GetService<ITokenCounter>()));
+                sp.GetService<ITokenCounter>() ?? Common.AzureTiktokenCounter.TryCreate(options.ModelId, fallbackToGpt4o: true),
+                isTokenCountApproximate: true));
 
         services.AddSingleton<IChatCompletionClient>(sp =>
             sp.GetRequiredService<AzureAiInferenceChatCompletionClient>());
@@ -72,7 +73,8 @@ public static class AzureAiInferenceServiceCollectionExtensions
                 sp.GetRequiredService<IHttpClientFactory>().CreateClient(clientName),
                 options,
                 sp.GetService<ILoggerFactory>(),
-                sp.GetKeyedService<ITokenCounter>(key)));
+                sp.GetKeyedService<ITokenCounter>(key) ?? Common.AzureTiktokenCounter.TryCreate(options.ModelId, fallbackToGpt4o: true),
+                isTokenCountApproximate: true));
 
         services.AddKeyedSingleton<IChatCompletionClient>(key, (sp, k) =>
             sp.GetRequiredKeyedService<AzureAiInferenceChatCompletionClient>(k));
