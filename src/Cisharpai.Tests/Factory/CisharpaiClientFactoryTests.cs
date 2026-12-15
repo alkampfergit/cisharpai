@@ -123,7 +123,7 @@ public sealed class CisharpaiClientFactoryTests
     }
 
     [Test]
-    public void Factory_IsThreadSafe_ConcurrentCalls()
+    public async Task Factory_IsThreadSafe_ConcurrentCalls()
     {
         var services = new ServiceCollection();
         services.AddCisharpaiClientFactory()
@@ -139,9 +139,9 @@ public sealed class CisharpaiClientFactoryTests
                 return factory.CreateChatCompletionClient(config);
             })).ToArray();
 
-        Task.WaitAll(tasks);
+        var results = await Task.WhenAll(tasks);
 
-        Assert.That(tasks.All(t => t.Result.IsSuccess), Is.True);
+        Assert.That(results.All(r => r.IsSuccess), Is.True);
     }
 
     [Test]
@@ -156,7 +156,7 @@ public sealed class CisharpaiClientFactoryTests
         using var provider = services.BuildServiceProvider();
         var factory = provider.GetRequiredService<ICisharpaiClientFactory>();
 
-        Assert.That(services.Count, Is.EqualTo(descriptorCountAfterFirstRegistration));
+        Assert.That(services, Has.Count.EqualTo(descriptorCountAfterFirstRegistration));
         Assert.That(factory.GetRegisteredProviders(), Has.Count.EqualTo(1));
     }
 

@@ -20,7 +20,7 @@ internal sealed class TestLogger<T> : ILogger<T>
     {
         var properties = state is IEnumerable<KeyValuePair<string, object?>> structuredState
             ? structuredState.ToDictionary(pair => pair.Key, pair => pair.Value)
-            : new Dictionary<string, object?>();
+            : [];
 
         Entries.Add(new TestLogEntry(
             logLevel,
@@ -29,14 +29,14 @@ internal sealed class TestLogger<T> : ILogger<T>
             properties,
             exception));
     }
+}
 
-    private sealed class NullScope : IDisposable
+internal sealed class NullScope : IDisposable
+{
+    public static NullScope Instance { get; } = new();
+
+    public void Dispose()
     {
-        public static NullScope Instance { get; } = new();
-
-        public void Dispose()
-        {
-        }
     }
 }
 

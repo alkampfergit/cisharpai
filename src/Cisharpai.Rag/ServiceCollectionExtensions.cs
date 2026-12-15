@@ -1,5 +1,6 @@
 using Cisharpai.Rag.Chunking;
 using Cisharpai.Rag.Embeddings;
+using Cisharpai.Rag.Reranking;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
@@ -42,6 +43,36 @@ public static class ServiceCollectionExtensions
             return new BulkEmbeddingProcessor(embeddingClientFactory(sp), options.Embedding);
         });
         services.TryAddScoped<IRagIngestionPipeline, RagIngestionPipeline>();
+        return services;
+    }
+
+    /// <summary>
+    /// Registers a <see cref="ChatModelReranker"/> as the <see cref="IRerankerClient"/>
+    /// using the application's unkeyed <see cref="IChatCompletionClient"/>.
+    /// </summary>
+    public static IServiceCollection AddChatModelReranker(
+        this IServiceCollection services,
+        Action<ChatModelRerankerOptions>? configure = null) =>
+        services.AddChatModelReranker(sp => sp.GetRequiredService<IChatCompletionClient>(), configure);
+
+    /// <summary>
+    /// Registers a <see cref="ChatModelReranker"/> as the <see cref="IRerankerClient"/>
+    /// with a custom chat client factory.
+    /// </summary>
+    public static IServiceCollection AddChatModelReranker(
+        this IServiceCollection services,
+        Func<IServiceProvider, IChatCompletionClient> chatClientFactory,
+        Action<ChatModelRerankerOptions>? configure = null)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        ArgumentNullException.ThrowIfNull(chatClientFactory);
+
+        var options = new ChatModelRerankerOptions();
+        configure?.Invoke(options);
+
+        services.TryAddSingleton<IRerankerClient>(sp =>
+            new ChatModelReranker(chatClientFactory(sp), options));
+
         return services;
     }
 }

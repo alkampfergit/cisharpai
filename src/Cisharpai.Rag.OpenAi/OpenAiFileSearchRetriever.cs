@@ -12,12 +12,12 @@ namespace Cisharpai.Rag.OpenAi;
 /// Responses API <c>file_search</c> tool. Created by
 /// <see cref="OpenAiHostedRetrievalFeature.ForStore"/>.
 /// </summary>
-internal sealed class OpenAiFileSearchRetriever : IRetriever
+internal sealed partial class OpenAiFileSearchRetriever : IRetriever
 {
     private readonly LlmHttpClient _client;
     private readonly Cisharpai.OpenAi.OpenAiClientOptions _options;
     private readonly string _vectorStoreId;
-    private readonly ILogger? _logger;
+    private readonly ILogger _logger;
 
     internal OpenAiFileSearchRetriever(
         LlmHttpClient client,
@@ -28,24 +28,26 @@ internal sealed class OpenAiFileSearchRetriever : IRetriever
         _client = client;
         _options = options;
         _vectorStoreId = vectorStoreId;
-        _logger = logger;
+        _logger = logger ?? Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance;
     }
 
     public Task<IReadOnlyList<ScoredChunk>> RetrieveAsync(
         string query,
-        int topK,
+        RetrievalOptions options,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(query);
-        if (topK <= 0)
-            throw new ArgumentOutOfRangeException(nameof(topK), topK, "topK must be positive.");
+        ArgumentNullException.ThrowIfNull(options);
+        if (options.TopK is <= 0)
+            throw new ArgumentOutOfRangeException(nameof(options), options.TopK, "TopK must be positive when set.");
+        RetrievalFiltering.ThrowIfUnsupportedProviderQuery(options, nameof(OpenAiFileSearchRetriever));
 
-        return RetrieveCoreAsync(query, topK, cancellationToken);
+        return RetrieveCoreAsync(query, options, cancellationToken);
     }
 
     private async Task<IReadOnlyList<ScoredChunk>> RetrieveCoreAsync(
         string query,
-        int topK,
+        RetrievalOptions options,
         CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
@@ -56,6 +58,26 @@ internal sealed class OpenAiFileSearchRetriever : IRetriever
 
         try
         {
+            var tool = new OpenAiResponsesApiTool
+            {
+                Type = "file_search",
+                VectorStoreIds = [_vectorStoreId],
+                MaxNumResults = options.TopK
+            };
+
+            if (options.MetadataEquals is { Count: > 0 } metadataEquals)
+            {
+                tool.Filters = BuildNativeFilters(metadataEquals);
+            }
+
+            if (options.MinScore is not null)
+            {
+                tool.RankingOptions = new OpenAiFileSearchRankingOptions
+                {
+                    ScoreThreshold = options.MinScore.Value
+                };
+            }
+
             var request = new OpenAiResponsesApiRequest
             {
                 Model = model,
@@ -63,42 +85,33 @@ internal sealed class OpenAiFileSearchRetriever : IRetriever
                 [
                     new OpenAiChatMessage { Role = "user", Content = query }
                 ],
-                Tools =
-                [
-                    new OpenAiResponsesApiTool
-                    {
-                        Type = "file_search",
-                        VectorStoreIds = [_vectorStoreId],
-                        MaxNumResults = topK
-                    }
-                ],
+                Tools = [tool],
                 Include = ["file_search_call.results"]
             };
 
             var response = await _client.PostAsync<OpenAiResponsesApiRequest, OpenAiResponsesApiResponse>(
                 "responses", request, cancellationToken: cancellationToken).ConfigureAwait(false);
 
-            return MapFileSearchResults(response, topK);
+            return MapFileSearchResults(response, options);
         }
         catch (LlmHttpRequestException ex)
         {
-            _logger?.LogWarning(ex, "File search retrieval failed for store {StoreId}: HTTP {StatusCode}",
-                _vectorStoreId, ex.StatusCode);
+            LogFileSearchHttpFailure(_vectorStoreId, ex.StatusCode, ex);
             return [];
         }
         catch (JsonException ex)
         {
-            _logger?.LogWarning(ex, "File search response parsing failed for store {StoreId}", _vectorStoreId);
+            LogFileSearchParsingFailure(_vectorStoreId, ex);
             return [];
         }
         catch (InvalidOperationException ex)
         {
-            _logger?.LogWarning(ex, "File search retrieval failed for store {StoreId}", _vectorStoreId);
+            LogFileSearchRetrievalFailure(_vectorStoreId, ex);
             return [];
         }
     }
 
-    private List<ScoredChunk> MapFileSearchResults(OpenAiResponsesApiResponse response, int topK)
+    private List<ScoredChunk> MapFileSearchResults(OpenAiResponsesApiResponse response, RetrievalOptions options)
     {
         var fileSearchCalls = response.Output
             .Where(o => o.Type == "file_search_call")
@@ -111,9 +124,7 @@ internal sealed class OpenAiFileSearchRetriever : IRetriever
         if (failedCalls.Count > 0)
         {
             var failedIds = string.Join(", ", failedCalls.Select(f => f.Id ?? "unknown"));
-            _logger?.LogWarning(
-                "{FailedCount} of {TotalCount} file search call(s) failed in store {StoreId} (ids: {FailedIds})",
-                failedCalls.Count, fileSearchCalls.Count, _vectorStoreId, failedIds);
+            LogFileSearchCallsFailed(failedCalls.Count, fileSearchCalls.Count, _vectorStoreId, failedIds);
         }
 
         var results = fileSearchCalls
@@ -130,9 +141,7 @@ internal sealed class OpenAiFileSearchRetriever : IRetriever
             perFileOrdinals[r.FileId] = ordinal + 1;
         }
 
-        scored.Sort((a, b) => b.Score.CompareTo(a.Score));
-
-        return scored.Count <= topK ? scored : scored.GetRange(0, topK);
+        return RetrievalFiltering.ApplyPostFilters(scored, options, defaultTopK: scored.Count).ToList();
     }
 
     private static ScoredChunk MapToScoredChunk(OpenAiFileSearchResult result, int perFileOrdinal)
@@ -146,7 +155,7 @@ internal sealed class OpenAiFileSearchRetriever : IRetriever
         if (result.Attributes is not null)
         {
             foreach (var (key, value) in result.Attributes)
-                metadata[$"attr_{key}"] = value;
+                metadata[key] = value;
         }
 
         var chunk = new TextChunk(
@@ -158,5 +167,17 @@ internal sealed class OpenAiFileSearchRetriever : IRetriever
             Metadata: new ReadOnlyDictionary<string, object?>(metadata));
 
         return new ScoredChunk(chunk, result.Score);
+    }
+
+    private static OpenAiFileSearchFilter BuildNativeFilters(IReadOnlyDictionary<string, string> metadataEquals)
+    {
+        var eqFilters = metadataEquals
+            .Select(kv => new OpenAiFileSearchFilter { Type = "eq", Key = kv.Key, Value = kv.Value })
+            .ToList();
+
+        if (eqFilters.Count == 1)
+            return eqFilters[0];
+
+        return new OpenAiFileSearchFilter { Type = "and", SubFilters = eqFilters };
     }
 }

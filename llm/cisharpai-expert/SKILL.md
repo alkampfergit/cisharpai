@@ -192,7 +192,8 @@ public interface IEmbeddingClient : IHasFeatures
 ### IRerankerClient
 
 Reranking reorders candidate documents by relevance to a query — the second stage of a RAG
-pipeline. **Cohere only**; other providers have no rerank API.
+pipeline. Two implementations: `CohereRerankerClient` (dedicated Cohere rerank API) and
+`ChatModelReranker` (universal fallback using any `IChatCompletionClient` with `IJsonOutputFeature`).
 
 ```csharp
 public interface IRerankerClient : IHasFeatures
@@ -227,6 +228,27 @@ foreach (var result in response.Results)
 
 **Gotcha:** if neither `RerankRequest.Model` nor `CohereClientOptions.DefaultModel` is set,
 `RerankAsync` throws `InvalidOperationException` — that is a config error, not an API error.
+
+**Chat-model reranker (universal fallback):** `ChatModelReranker` in `Cisharpai.Rag` uses any
+chat client with JSON output support to score passages. Register via DI:
+
+```csharp
+services.AddChatModelReranker(); // uses default IChatCompletionClient
+// or
+services.AddChatModelReranker(sp => sp.GetRequiredKeyedService<IChatCompletionClient>("reranker"));
+```
+
+Or create directly:
+
+```csharp
+var reranker = new ChatModelReranker(chatClient, new ChatModelRerankerOptions
+{
+    Model = "gpt-4o-mini",
+    Temperature = 0
+});
+```
+
+The `ChatModelReranker` implements `IRerankerClient` and plugs into `RagPipelineBuilder.WithReranker()`.
 
 ### ITokenCounter
 
@@ -371,11 +393,26 @@ Use the separate `Cisharpai.Rag` package for ingestion, retrieval, and context p
 - Check `batch.IsSuccess` before reading `batch.Items`; each item has `Chunk` and `Vector`. `batch.Chunks`, zero-based `BatchIndex` and `Response` retain input identity and provider metadata/raw payloads. Failed batches (provider error, malformed response, exhausted retries) have empty items but do NOT stop the run — processing continues. Transient failures are retried with exponential backoff and jitter; `DefaultIsTransient` matches a standalone `429` or any `500`-`599` status in the error message plus the usual throttling/server-error phrases, and `IsTransientError` overrides it. No rollback/checkpoints. Provider HTTP resilience remains independent.
 - Cancellation and network/configuration exceptions propagate. Fake with existing `FakeEmbeddingClient`, queuing one float vector per expected chunk; a default single-vector response fails validation for multi-chunk batches.
 - `.Packing`: `IContextPacker.PackAsync(rankedChunks, options, ct)`, `ContextPacker` (constructor-injects `ITokenCounter`). Input: `IReadOnlyList<ScoredChunk>` where `ScoredChunk(TextChunk, double Score)`. Output: `ContextPackingResult(Selected, Dropped, TotalTokensUsed, BudgetRemaining)`. `DroppedChunk(ScoredChunk, TokenCount, DropReason)` with `DropReason.BudgetExhausted` or `IndividuallyOversized`. Per-call `ContextPackingOptions`: `TokenBudget` (positive), `ReservedTokens` (non-negative, < budget), `Separator` ("\n\n" default, null rejected), `UseLostInMiddleOrdering` (true default — strongest chunks at context edges), `OverflowStrategy` (SkipAndContinue default or StopAtFirstMisfit). Budget accounting: `TokenBudget - ReservedTokens - separators(n-1) - chunkTokens`. Each chunk counted once via the injected `ITokenCounter` and cached for the call. Individually oversized chunks are always skipped (even in StopAtFirstMisfit). Anthropic `count_tokens` is deferred — it is message-shaped and must not be called inside the packing loop.
-- **Retrieval**: `IRetriever.RetrieveAsync(string query, int topK, CancellationToken)` returns `Task<IReadOnlyList<ScoredChunk>>`. Backend-agnostic — no vector vocabulary in the contract. The query is a `string`, not a vector; no filter parameter. Implementations may use dense embeddings, BM25/lexical search, hybrid fusion, SQL, or hosted stores. `InMemoryRetriever(IEmbeddingClient, model?)` is a brute-force cosine-similarity demo/testing aid — load via `Add(TextChunk, float[])` / `AddRange(...)`, not for production. Returns empty on embedding failure instead of throwing.
+- **Retrieval**: `IRetriever.RetrieveAsync(string query, RetrievalOptions options, CancellationToken)` returns `Task<IReadOnlyList<ScoredChunk>>`. Backend-agnostic — no vector vocabulary in the contract. The query is a `string`, not a vector. Common options are portable: `TopK`, `MinScore` (applies to returned `ScoredChunk.Score`), and `MetadataEquals` (AND-combined equality filters). `ProviderQuery` carries optional provider-specific extensions (`IRetrievalQueryExtension`); unsupported extension types must fail clearly (no silent ignore). `InMemoryRetriever(IEmbeddingClient, model?)` is a brute-force cosine-similarity demo/testing aid — load via `Add(TextChunk, float[])` / `AddRange(...)`, not for production. Returns empty on embedding failure instead of throwing.
 - **Rank Fusion**: `RankFusion.ReciprocalRank(IReadOnlyList<IReadOnlyList<ScoredChunk>>, k=60)` merges multiple ranked lists into one via `1/(k+rank)` scoring (rank is one-based). Enables hybrid retrieval without the library implementing either search strategy. Items in only one list receive their single-list score. Items are identified by `(DocumentId, Index)`.
 - **Testing**: `FakeRetriever` in `Cisharpai.Testing` — queue/default/capture pattern like the other fakes. `FakeResponses.Retriever()` (empty default) or `FakeResponses.Retriever(scoredChunks)`. DI: `services.AddFakeRetriever()`.
 - **Hosted Retrieval**: `IHostedRetrievalFeature` (in `Cisharpai.Rag`) is a factory that returns an `IRetriever` bound to a specific provider-hosted vector store. Discover via `client.Features.Get<IHostedRetrievalFeature>()?.ForStore(vectorStoreId)`. Currently implemented by OpenAI only (GPT-5 models via Responses API `file_search` tool). The returned `IRetriever` maps `file_search` results to `ScoredChunk` with passage-relative `TextChunk` offsets (`StartOffset=0`, `EndOffset=text.Length`). Failed `file_search_call` items set log warnings and are excluded from results; HTTP/API errors return empty list (no throw). `DefaultModel` must be set on `OpenAiClientOptions`. `OpenAiVectorStoreClient` provides store/file lifecycle management (create, upload, poll-until-processed with bounded timeout/cancellation, list, delete) via `VectorStoreResult<T>` (IsSuccess/Value/ErrorMessage). DI: `services.AddOpenAiVectorStoreClient(o => { ... })`.
 - **Testing Hosted Retrieval**: `FakeHostedRetrievalFeature` in `Cisharpai.Testing` — per-store `FakeRetriever` dictionary. `AddStore(storeId)` registers a store, `ForStore(storeId)` returns its `FakeRetriever`, `GetRetriever(storeId)` accesses the fake for setup (enqueue responses, check captured queries). Unregistered store IDs return an empty-default `FakeRetriever` (no throw).
+- **Evaluation** (`.Evaluation`): LLM-as-judge scorers and pure ranking metrics for measuring RAG quality.
+  - `IRagEvaluator` — contract: `EvaluateAsync(question, answer, contexts, ct)` returns `Task<EvaluationScore>`. Provider-agnostic — any `IChatCompletionClient` with `IJsonOutputFeature`.
+  - `EvaluationScore(double Score, string Rationale)` — immutable record, `Score` in `[0, 1]`, validated.
+  - Four built-in evaluators (all extend `JudgeEvaluatorBase`):
+    - `GroundednessEvaluator` — is the answer supported by the context?
+    - `AnswerRelevanceEvaluator` — does the answer address the question?
+    - `ContextPrecisionEvaluator` — are the retrieved chunks relevant to the question?
+    - `ContextRecallEvaluator` — do the chunks cover the information needed to answer?
+  - Evaluators use system/user message separation with untrusted-data guards to mitigate prompt injection from user-provided inputs.
+  - `RankingMetrics` — pure-function static class, no model calls:
+    - `Ndcg(retrievedIds, relevantIds)` — Normalized Discounted Cumulative Gain
+    - `Mrr(retrievedIds, relevantIds)` — Mean Reciprocal Rank
+    - `RecallAtK(retrievedIds, relevantIds, k)` — Recall at k
+  - All ranking metrics accept `IReadOnlySet<string>` or `IReadOnlyList<string>` for `relevantIds`. Duplicate retrieved IDs are deduplicated (each relevant ID credited once).
+  - Test with `FakeChatCompletionClient` — enqueue JSON responses with `EnqueueJsonOutputResponse(...)`.
 
 ## Provider-Specific Guides
 

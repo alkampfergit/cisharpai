@@ -8,7 +8,7 @@ services.AddAnthropicClient(options =>
     options.ApiKey = "sk-ant-...";
     options.BaseUrl = "https://api.anthropic.com";  // default
     options.ApiVersion = "2023-06-01";               // default
-    options.DefaultModel = "claude-sonnet-4-5-20250514";
+    options.DefaultModel = "claude-sonnet-5-5";
 });
 ```
 
@@ -20,9 +20,13 @@ services.AddAnthropicClient(options =>
 
 ## Available Models (`AnthropicModels`)
 
-- `AnthropicModels.Chat.ClaudeOpus4_5` — `claude-opus-4-5-20250514`
-- `AnthropicModels.Chat.ClaudeSonnet4_5` — `claude-sonnet-4-5-20250514`
-- `AnthropicModels.Chat.ClaudeHaiku4_5` — `claude-haiku-4-5-20251015`
+- `AnthropicModels.Chat.ClaudeOpus5_5` — `claude-opus-5-5`
+- `AnthropicModels.Chat.ClaudeSonnet5_5` — `claude-sonnet-5-5`
+- `AnthropicModels.Chat.ClaudeHaiku5_5` — `claude-haiku-5-5`
+- `AnthropicModels.Chat.ClaudeOpus5` — `claude-opus-5`
+- `AnthropicModels.Chat.ClaudeSonnet5` — `claude-sonnet-5`
+- `AnthropicModels.Chat.ClaudeOpus4_5` — `claude-opus-4-5-20251101`
+- `AnthropicModels.Chat.ClaudeHaiku4_5` — `claude-haiku-4-5-20251001`
 
 ## Supported Features
 

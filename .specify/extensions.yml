@@ -50,6 +50,13 @@ hooks:
     prompt: Research relevant documentation before planning?
     description: Search Microsoft Learn and Context7 for relevant docs
     condition: null
+  - extension: docs-research
+    command: speckit.research.verify
+    enabled: true
+    optional: false
+    prompt: Verify technical assumptions before planning?
+    description: Verify assumptions against documentation and list files to touch
+    condition: null
   before_tasks:
   - extension: git
     command: speckit.git.commit

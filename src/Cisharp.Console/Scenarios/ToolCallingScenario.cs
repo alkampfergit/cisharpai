@@ -13,6 +13,8 @@ namespace Cisharp.Console.Scenarios;
 
 public sealed class ToolCallingScenario : IScenario
 {
+    private const string Fahrenheit = "fahrenheit";
+
     public string Name => "Tool calling";
     public string Description => "Demonstrates tool calling (function calling) with a weather tool across providers.";
 
@@ -40,10 +42,10 @@ public sealed class ToolCallingScenario : IScenario
     {
         DotEnv.Load();
 
-        var provider = AnsiConsole.Prompt(
+        var provider = await AnsiConsole.PromptAsync(
             new SelectionPrompt<string>()
                 .Title("Which provider?")
-                .AddChoices("OpenAI", "Anthropic", "Cohere"));
+                .AddChoices("OpenAI", "Anthropic", "Cohere"), cancellationToken);
 
         var (client, model) = CreateClient(provider);
         var toolFeature = client.Features.Get<IToolCallingFeature>();
@@ -54,8 +56,8 @@ public sealed class ToolCallingScenario : IScenario
             return;
         }
 
-        model = AnsiConsole.Ask("Model?", model);
-        var prompt = AnsiConsole.Ask("User prompt?", "What is the current weather in Paris and Tokyo?");
+        model = await AnsiConsole.AskAsync("Model?", model, cancellationToken);
+        var prompt = await AnsiConsole.AskAsync("User prompt?", "What is the current weather in Paris and Tokyo?", cancellationToken);
 
         var tools = new ToolCallingOptions(
             Tools:
@@ -146,7 +148,7 @@ public sealed class ToolCallingScenario : IScenario
                 var apiKey = ScenarioHelpers.RequireEnv(DotEnv.OpenAiApiKey);
                 services.AddOpenAiClient(options => { options.ApiKey = apiKey; });
                 var sp = services.BuildServiceProvider();
-                return (sp.GetRequiredService<IChatCompletionClient>(), "gpt-4.1-nano");
+                return (sp.GetRequiredService<IChatCompletionClient>(), "gpt-4.1-mini");
             }
             case "Anthropic":
             {
@@ -175,14 +177,14 @@ public sealed class ToolCallingScenario : IScenario
         // Return mock weather data based on location
         var (temp, condition) = location.ToLowerInvariant() switch
         {
-            var l when l.Contains("paris") => (unit == "fahrenheit" ? "72" : "22", "Sunny with light clouds"),
-            var l when l.Contains("tokyo") => (unit == "fahrenheit" ? "79" : "26", "Humid and partly cloudy"),
-            var l when l.Contains("london") => (unit == "fahrenheit" ? "59" : "15", "Overcast with light rain"),
-            var l when l.Contains("new york") => (unit == "fahrenheit" ? "68" : "20", "Clear skies"),
-            _ => (unit == "fahrenheit" ? "70" : "21", "Partly cloudy")
+            var l when l.Contains("paris") => (unit == Fahrenheit ? "72" : "22", "Sunny with light clouds"),
+            var l when l.Contains("tokyo") => (unit == Fahrenheit ? "79" : "26", "Humid and partly cloudy"),
+            var l when l.Contains("london") => (unit == Fahrenheit ? "59" : "15", "Overcast with light rain"),
+            var l when l.Contains("new york") => (unit == Fahrenheit ? "68" : "20", "Clear skies"),
+            _ => (unit == Fahrenheit ? "70" : "21", "Partly cloudy")
         };
 
-        var unitSymbol = unit == "fahrenheit" ? "F" : "C";
+        var unitSymbol = unit == Fahrenheit ? "F" : "C";
         return $"{{\"location\": \"{location}\", \"temperature\": \"{temp} {unitSymbol}\", \"condition\": \"{condition}\"}}";
     }
 }

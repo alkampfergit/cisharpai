@@ -238,7 +238,7 @@ public sealed class CohereTokenCounterTests
     [Test]
     public void CountAsync_PropagatesCancellation()
     {
-        var cts = new CancellationTokenSource();
+        using var cts = new CancellationTokenSource();
         cts.Cancel();
 
         var handler = new MockHttpMessageHandler((_, ct) =>
@@ -261,7 +261,7 @@ public sealed class CohereTokenCounterTests
         {
             await request.Content!.ReadAsStringAsync(CancellationToken.None);
             var count = Interlocked.Increment(ref callIndex);
-            var tokens = string.Join(", ", Enumerable.Range(1, count + 2).Select(i => i.ToString()));
+            var tokens = string.Join(", ", Enumerable.Range(1, count + 2).Select(i => i.ToString(System.Globalization.CultureInfo.InvariantCulture)));
             var tokenStrings = string.Join(", ", Enumerable.Range(1, count + 2).Select(_ => "\"a\""));
 
             return new HttpResponseMessage(HttpStatusCode.OK)
@@ -439,7 +439,7 @@ public sealed class CohereTokenCounterTests
         await counter.CountAsync("test");
 
         Assert.That(handler.LastRequest!.RequestUri!.Host, Is.EqualTo("my-proxy.example.com"));
-        Assert.That(handler.LastRequest!.RequestUri!.AbsolutePath, Is.EqualTo("/v1/tokenize"));
+        Assert.That(handler.LastRequest.RequestUri.AbsolutePath, Is.EqualTo("/v1/tokenize"));
     }
 
     [Test]

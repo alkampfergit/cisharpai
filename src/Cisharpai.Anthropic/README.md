@@ -24,7 +24,7 @@ var services = new ServiceCollection();
 services.AddAnthropicClient(options =>
 {
     options.ApiKey = "YOUR_API_KEY";
-    options.DefaultModel = AnthropicModels.Chat.ClaudeSonnet4_5;
+    options.DefaultModel = AnthropicModels.Chat.ClaudeSonnet5_5;
 });
 
 var provider = services.BuildServiceProvider();
@@ -40,7 +40,7 @@ Console.WriteLine(response.Content);
 
 ## Available Models
 
-`ClaudeOpus4_5`, `ClaudeSonnet4_5`, `ClaudeHaiku4_5`, `ClaudeSonnet4`, `ClaudeHaiku4`, `ClaudeOpus3`
+`ClaudeOpus5_5`, `ClaudeSonnet5_5`, `ClaudeHaiku5_5`, `ClaudeOpus5`, `ClaudeSonnet5`, `ClaudeOpus4_5`, `ClaudeHaiku4_5`, `ClaudeSonnet4`, `ClaudeHaiku4`, `ClaudeOpus3`
 
 ## Provider Notes
 

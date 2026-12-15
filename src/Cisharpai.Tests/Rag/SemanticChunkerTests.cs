@@ -234,7 +234,7 @@ public class SemanticChunkerTests
             Assert.That(chunks[0].StartOffset, Is.EqualTo(0));
             Assert.That(chunks[0].EndOffset, Is.LessThanOrEqualTo(text.Length));
             Assert.That(chunks[0].EndOffset, Is.GreaterThan(0));
-            Assert.That(chunks.Last().EndOffset, Is.EqualTo(text.Length));
+            Assert.That(chunks[^1].EndOffset, Is.EqualTo(text.Length));
             Assert.That(chunks.All(c => c.DocumentId == "doc"), Is.True);
             Assert.That(chunks.Select(c => c.Index), Is.EqualTo(Enumerable.Range(0, chunks.Count)));
         });
@@ -246,7 +246,7 @@ public class SemanticChunkerTests
     public async Task CancellationIsHonoured()
     {
         using var cts = new CancellationTokenSource();
-        cts.Cancel();
+        await cts.CancelAsync();
         var text = "First sentence. Second sentence. Third sentence.";
         var vectors = new[]
         {
@@ -728,7 +728,7 @@ public class SemanticChunkerTests
             .GetAsyncEnumerator(cts.Token);
 
         Assert.That(await enumerator.MoveNextAsync(), Is.True, "First chunk should be yielded");
-        cts.Cancel();
+        await cts.CancelAsync();
         Assert.ThrowsAsync<OperationCanceledException>(async () => await enumerator.MoveNextAsync());
     }
 

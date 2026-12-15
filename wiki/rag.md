@@ -639,10 +639,12 @@ using Cisharpai.Rag;
 using Cisharpai.Rag.Packing;
 
 IRetriever retriever = /* your implementation */;
-IReadOnlyList<ScoredChunk> results = await retriever.RetrieveAsync("What is the refund policy?", topK: 5);
+IReadOnlyList<ScoredChunk> results = await retriever.RetrieveAsync(
+    "What is the refund policy?",
+    new RetrievalOptions { TopK = 5 });
 ```
 
-The query parameter is a `string`, not a vector — implementations that need embeddings obtain them internally. The return type is the existing `ScoredChunk` record.
+The query parameter is a `string`, not a vector — implementations that need embeddings obtain them internally. The return type is the existing `ScoredChunk` record. `RetrievalOptions.MetadataEquals` provides portable AND-combined equality filters; `ProviderQuery` carries optional provider-specific query extensions. `MinScore` is evaluated against each backend's native score scale, so scores are not directly comparable across different retrievers/providers.
 
 ### InMemoryRetriever (demo/testing)
 
@@ -661,7 +663,9 @@ retriever.AddRange(chunkVectorPairs);
 // Or feed BulkEmbeddingProcessor output directly — ChunkEmbedding is accepted natively
 retriever.AddRange(batchResult.Items);
 
-var results = await retriever.RetrieveAsync("search query", topK: 5);
+var results = await retriever.RetrieveAsync(
+    "search query",
+    new RetrievalOptions { TopK = 5 });
 ```
 
 ### Hybrid retrieval with Reciprocal Rank Fusion
@@ -671,8 +675,8 @@ var results = await retriever.RetrieveAsync("search query", topK: 5);
 ```csharp
 using Cisharpai.Rag;
 
-IReadOnlyList<ScoredChunk> denseResults = await denseRetriever.RetrieveAsync(query, topK: 20);
-IReadOnlyList<ScoredChunk> lexicalResults = await bm25Retriever.RetrieveAsync(query, topK: 20);
+IReadOnlyList<ScoredChunk> denseResults = await denseRetriever.RetrieveAsync(query, new RetrievalOptions { TopK = 20 });
+IReadOnlyList<ScoredChunk> lexicalResults = await bm25Retriever.RetrieveAsync(query, new RetrievalOptions { TopK = 20 });
 
 var fused = RankFusion.ReciprocalRank(new[] { denseResults, lexicalResults });
 // fused is sorted by descending RRF score
@@ -692,10 +696,20 @@ public class Bm25Retriever : IRetriever
     public Bm25Retriever(ISearchEngine engine) => _engine = engine;
 
     public async Task<IReadOnlyList<ScoredChunk>> RetrieveAsync(
-        string query, int topK, CancellationToken cancellationToken = default)
+        string query, RetrievalOptions options, CancellationToken cancellationToken = default)
     {
-        var hits = await _engine.SearchAsync(query, topK, cancellationToken);
-        return hits.Select(h => new ScoredChunk(h.Chunk, h.Score)).ToList();
+        var hits = await _engine.SearchAsync(query, options.TopK ?? 20, cancellationToken);
+
+        var filtered = hits.Where(h =>
+            options.MetadataEquals is null
+            || options.MetadataEquals.All(filter =>
+                h.Chunk.Metadata.TryGetValue(filter.Key, out var value)
+                && string.Equals(value?.ToString(), filter.Value, StringComparison.Ordinal)));
+
+        if (options.MinScore is not null)
+            filtered = filtered.Where(h => h.Score >= options.MinScore.Value);
+
+        return filtered.Select(h => new ScoredChunk(h.Chunk, h.Score)).ToList();
     }
 }
 ```
@@ -720,7 +734,9 @@ client.Features.Set<IHostedRetrievalFeature>(feature);
 // Discovery now works
 var resolved = client.Features.Get<IHostedRetrievalFeature>()!;
 IRetriever retriever = resolved.ForStore("vs_my_store_id");
-IReadOnlyList<ScoredChunk> results = await retriever.RetrieveAsync("What is the refund policy?", topK: 5);
+IReadOnlyList<ScoredChunk> results = await retriever.RetrieveAsync(
+    "What is the refund policy?",
+    new RetrievalOptions { TopK = 5 });
 ```
 
 Each `ForStore` call creates an independent retriever with no shared mutable state — two concurrent retrievals against different stores do not interfere. Consumers that only need retrieval depend on `IRetriever`, never on the hosted feature directly. DI registration:
@@ -746,6 +762,8 @@ services.AddSingleton<IRetriever>(sp =>
 | `StartOffset` | `0` | Passage-relative (provider-chunked, source offset unknown) |
 | `EndOffset` | `Text.Length` | Passage-relative |
 | `Metadata` | `file_id`, `filename`, provider attributes | Nothing lost |
+
+For OpenAI hosted retrieval, `TopK` is sent to `file_search` and then applied again after local `MetadataEquals`/`MinScore` post-filters. If post-filters remove items from the provider result window, final count can be lower than `TopK` (best-effort within the provider window).
 
 **Error handling:** a failed `file_search_call` on the `IRetriever` path returns an empty list and logs the failure — it does not throw. On the chat path (`GetChatCompletionAsync`), a failed `file_search_call` sets `IsSuccess=false` with content preserved and `ErrorMessage` naming the failed call IDs, matching `IWebSearchFeature` semantics.
 
@@ -778,6 +796,298 @@ if (processed.Value?.Status == "failed")
 
 **Scope boundary:** this client wraps provider-hosted file and store APIs. Local file management, document parsing, and storage abstractions over third-party stores are out of scope.
 
+## Query transformation
+
+Query transformers improve retrieval quality by rewriting or expanding user queries before they reach the retriever. Each implements `IQueryTransformer` — a single method `TransformAsync(string query)` that returns one or more output queries. All transformers take an `IChatCompletionClient` at construction (these are model calls, not rule-based rewrites) and accept optional `QueryTransformerOptions` for model/temperature overrides and a custom system prompt.
+
+### QueryRewriter
+
+Reformulates the query for better retrieval — removes conversational filler, clarifies intent, produces a clean search query. Returns exactly one output.
+
+```csharp
+using Cisharpai.Rag.QueryTransformation;
+
+var rewriter = new QueryRewriter(chatClient);
+IReadOnlyList<string> queries = await rewriter.TransformAsync(
+    "hey so like what are the benefits of rag pipelines?");
+// ["What are the benefits of RAG pipelines?"]
+```
+
+### MultiQueryExpander
+
+Generates N query variants that approach the topic from different angles. The caller retrieves each variant independently and fuses results (e.g. via `RankFusion.ReciprocalRank`). By default the original query is included in the output.
+
+```csharp
+var expander = new MultiQueryExpander(chatClient, variantCount: 3);
+IReadOnlyList<string> queries = await expander.TransformAsync("How does RAG work?");
+// ["How does RAG work?", "variant 1", "variant 2", "variant 3"]
+```
+
+Set `includeOriginal: false` to omit the original query from results.
+
+### HydeTransformer
+
+Hypothetical Document Embeddings (HyDE): generates a hypothetical answer, which is embedded instead of the raw question. The hypothesis tends to be closer in embedding space to relevant documents. By default the original query is excluded (embed the hypothesis only).
+
+```csharp
+var hyde = new HydeTransformer(chatClient);
+IReadOnlyList<string> queries = await hyde.TransformAsync("What is chunking?");
+// ["Chunking is the process of splitting documents into smaller segments..."]
+```
+
+Set `hypothesisCount: N` to generate multiple hypotheses. Set `includeOriginal: true` to also embed the raw query.
+
+### StepBackTransformer
+
+Generates a broader, more abstract question to retrieve supporting context the specific query might miss. By default both the original and step-back queries are returned.
+
+```csharp
+var stepBack = new StepBackTransformer(chatClient);
+IReadOnlyList<string> queries = await stepBack.TransformAsync(
+    "Why does BM25 underperform on short queries?");
+// ["Why does BM25 underperform on short queries?",
+//  "What are the key principles of information retrieval?"]
+```
+
+### Composing transformers
+
+Chain transformers with `CompositeQueryTransformer`. Each stage receives every query from the previous stage; outputs are flattened and deduplicated.
+
+```csharp
+var pipeline = new CompositeQueryTransformer(
+    new QueryRewriter(chatClient),
+    new MultiQueryExpander(chatClient, variantCount: 3));
+
+IReadOnlyList<string> queries = await pipeline.TransformAsync("messy user input");
+// Rewritten query + 3 variants of the rewritten query
+```
+
+### Testing
+
+All transformers use `IChatCompletionClient`, so test with `FakeChatCompletionClient`:
+
+```csharp
+var fake = new FakeChatCompletionClient();
+fake.EnqueueResponse(FakeResponses.Chat("clean query"));
+
+var rewriter = new QueryRewriter(fake);
+var result = await rewriter.TransformAsync("messy input");
+
+Assert.That(result[0], Is.EqualTo("clean query"));
+Assert.That(fake.ReceivedRequests, Has.Count.EqualTo(1));
+```
+
+## RAG pipeline
+
+`IRagPipeline` is the composable orchestrator that wires the full RAG flow: query transformation → retrieval → rank fusion → reranking → context packing → grounded chat. Every stage is optional — degenerate pipelines (retrieve-only, chat with pre-packed context) are valid.
+
+### Building a pipeline
+
+```csharp
+using Cisharpai.Rag.Pipeline;
+
+var pipeline = new RagPipelineBuilder()
+    .WithConversationRewriter(new ConversationQueryRewriter(chatClient))
+    .WithQueryTransformer(new MultiQueryExpander(chatClient, variantCount: 3))
+    .WithRetriever(vectorRetriever)
+    .WithRetriever(bm25Retriever)
+    .WithRankFusionK(60)
+    .WithReranker(cohereReranker)
+    .WithContextPacker(packer)
+    .WithChatClient(chatClient)
+    .Build();
+```
+
+### Asking a question
+
+```csharp
+var result = await pipeline.AskAsync("What is the refund policy?", new RagPipelineOptions
+{
+    TopK = 10,
+    RerankerTopN = 5,
+    PackingOptions = new ContextPackingOptions { TokenBudget = 4096, ReservedTokens = 500 },
+    SystemPrompt = "You are a helpful assistant.",
+    Model = "gpt-4o",
+    Temperature = 0.3
+});
+
+Console.WriteLine(result.Answer);
+foreach (var citation in result.Citations)
+    Console.WriteLine($"  [{citation.Start}–{citation.End}]: {citation.Text}");
+
+// Debugging: inspect retrieved, packed, and dropped chunks
+Console.WriteLine($"Retrieved: {result.RetrievedChunks.Count}");
+Console.WriteLine($"Packed: {result.PackedChunks.Count}");
+Console.WriteLine($"Dropped: {result.DroppedChunks.Count}");
+```
+
+### Conversation-aware querying
+
+Pass conversation history for context-aware query rewriting. The `ConversationQueryRewriter` reformulates follow-up questions into standalone search queries.
+
+```csharp
+var options = new RagPipelineOptions
+{
+    ConversationHistory = new[]
+    {
+        new LlmMessage(LlmRole.User, "Tell me about France."),
+        new LlmMessage(LlmRole.Assistant, "France is a country in Western Europe.")
+    }
+};
+
+var result = await pipeline.AskAsync("What is its capital?", options);
+// ConversationQueryRewriter rewrites to "What is the capital of France?"
+Console.WriteLine(result.RewrittenQuery); // "What is the capital of France?"
+```
+
+### Streaming
+
+```csharp
+await foreach (var chunk in pipeline.AskStreamingAsync("What is the refund policy?"))
+{
+    if (chunk.ContentDelta is not null)
+        Console.Write(chunk.ContentDelta);
+
+    if (chunk.FinalResult is not null)
+    {
+        Console.WriteLine();
+        Console.WriteLine($"Total retrieved: {chunk.FinalResult.RetrievedChunks.Count}");
+    }
+}
+```
+
+If the chat client supports `IStreamingChatFeature`, chunks are streamed token-by-token. Otherwise, the pipeline falls back to a single-chunk response.
+
+`IGroundedChatFeature` has no streaming variant, so streaming always grounds the answer by injecting the packed chunks into the prompt (the same fallback used by clients without native grounding). Citations in `FinalResult` are parsed from the inline markers the model emits, even when the client supports native grounded chat.
+
+### DI registration
+
+```csharp
+services.AddCisharpaiRagPipeline(builder =>
+{
+    builder
+        .WithRetriever(myRetriever)
+        .WithContextPacker(myPacker)
+        .WithChatClient(myChatClient);
+});
+
+// Or with service provider access for resolving dependencies:
+services.AddCisharpaiRagPipeline((sp, builder) =>
+{
+    builder
+        .WithRetriever(sp.GetRequiredService<IRetriever>())
+        .WithReranker(sp.GetRequiredService<IRerankerClient>())
+        .WithContextPacker(sp.GetRequiredService<IContextPacker>())
+        .WithChatClient(sp.GetRequiredService<IChatCompletionClient>());
+});
+```
+
+### Execution flow
+
+1. **Conversation rewrite** — if `ConversationQueryRewriter` is configured and conversation history is provided, the follow-up question is rewritten into a standalone search query.
+2. **Query transformation** — optional `IQueryTransformer`(s) expand or refine the query.
+3. **Retrieval** — each registered `IRetriever` is called with each search query.
+4. **Rank fusion** — if multiple retrievers or multiple queries produced results, `RankFusion.ReciprocalRank` merges them.
+5. **Reranking** — optional `IRerankerClient` rescores and filters the fused results. Use `CohereRerankerClient` for a dedicated API, or `ChatModelReranker` as a universal fallback with any chat model — see [Reranking](reranking.md#chat-model-reranker-universal-fallback).
+6. **Context packing** — optional `IContextPacker` fits chunks within a token budget.
+7. **Grounded chat** — the chat client answers using `IGroundedChatFeature` (native citations) or falls back to prompt-injection with `GroundedChatFallbackHelper`.
+
+### Testing
+
+Use `FakeRagPipeline` and `FakeQueryTransformer` from `Cisharpai.Testing`:
+
+```csharp
+var fake = new FakeRagPipeline
+{
+    DefaultResponse = FakeResponses.RagAnswer("The refund policy is 30 days.")
+};
+
+var result = await fake.AskAsync("refund policy?");
+Assert.That(result.Answer, Is.EqualTo("The refund policy is 30 days."));
+Assert.That(fake.ReceivedQueries[0].Query, Is.EqualTo("refund policy?"));
+
+// Streaming
+fake.DefaultStreamingResponse = FakeResponses.RagStreamingChunks("The ", "answer.");
+await foreach (var chunk in fake.AskStreamingAsync("test")) { /* ... */ }
+```
+
+## RAG evaluation
+
+`Cisharpai.Rag` ships two families of evaluation tools for measuring RAG quality.
+
+### LLM-as-judge scorers
+
+Four scorers use any `IChatCompletionClient` with `IJsonOutputFeature` to evaluate a RAG interaction on a single dimension. Each returns an `EvaluationScore` with a normalized `[0, 1]` score and a short rationale.
+
+```csharp
+using Cisharpai.Rag.Evaluation;
+
+// Any client that supports IJsonOutputFeature
+IChatCompletionClient judgeClient = /* ... */;
+
+var groundedness = new GroundednessEvaluator(judgeClient);
+var relevance    = new AnswerRelevanceEvaluator(judgeClient);
+var precision    = new ContextPrecisionEvaluator(judgeClient);
+var recall       = new ContextRecallEvaluator(judgeClient);
+
+var score = await groundedness.EvaluateAsync(
+    question: "What is the refund policy?",
+    answer: "The refund policy is 30 days.",
+    contexts: new[] { "Our refund policy allows returns within 30 days." });
+
+Console.WriteLine($"Groundedness: {score.Score:F2} — {score.Rationale}");
+```
+
+| Scorer | What it measures |
+|--------|-----------------|
+| `GroundednessEvaluator` | Is every claim in the answer supported by the context? |
+| `AnswerRelevanceEvaluator` | Does the answer address the question asked? |
+| `ContextPrecisionEvaluator` | Are the retrieved chunks relevant to the question? |
+| `ContextRecallEvaluator` | Do the retrieved chunks cover the information needed to answer? |
+
+All scorers implement `IRagEvaluator`, so you can swap evaluation strategies or compose them:
+
+```csharp
+IRagEvaluator evaluator = new GroundednessEvaluator(client);
+var score = await evaluator.EvaluateAsync(question, answer, contexts);
+```
+
+### Ranking metrics
+
+Three pure-function metrics evaluate retrieval quality without model calls. They live in `RankingMetrics`, alongside `VectorMath`.
+
+```csharp
+using Cisharpai.Rag.Evaluation;
+
+var retrieved = new[] { "doc1", "doc3", "doc5", "doc2" };
+var relevant  = new HashSet<string> { "doc1", "doc2", "doc3" };
+
+double ndcg     = RankingMetrics.Ndcg(retrieved, relevant);        // ranking quality
+double mrr      = RankingMetrics.Mrr(retrieved, relevant);         // first relevant rank
+double recallAt3 = RankingMetrics.RecallAtK(retrieved, relevant, 3); // coverage in top-3
+```
+
+| Metric | Description |
+|--------|-------------|
+| `Ndcg` | Normalized Discounted Cumulative Gain — penalizes relevant items placed lower |
+| `Mrr` | Mean Reciprocal Rank — reciprocal of the first relevant item's rank |
+| `RecallAtK` | Fraction of relevant items in the top k results |
+
+### Testing evaluation code
+
+Use `FakeChatCompletionClient` to test judge scorers without real API calls:
+
+```csharp
+var fake = new FakeChatCompletionClient();
+fake.EnqueueJsonOutputResponse(new ChatCompletionResponse(
+    Content: "{\"score\": 0.85, \"rationale\": \"Well grounded\"}",
+    Model: "test", PromptTokens: 10, CompletionTokens: 10));
+
+var evaluator = new GroundednessEvaluator(fake);
+var result = await evaluator.EvaluateAsync("q", "a", new[] { "context" });
+Assert.That(result.Score, Is.EqualTo(0.85));
+```
+
 ## Offline tests
 
-Reuse `FakeEmbeddingClient` with one vector per submitted chunk, `FakeTokenCounter` for token counting (including with `ContextPacker`), `FakeRetriever` for retrieval, and `FakeHostedRetrievalFeature` for hosted retrieval. See [Testing](testing.md#rag-ingestion-tests) for a complete example and test commands.
+Reuse `FakeEmbeddingClient` with one vector per submitted chunk, `FakeTokenCounter` for token counting (including with `ContextPacker`), `FakeRetriever` for retrieval, `FakeHostedRetrievalFeature` for hosted retrieval, and `FakeRagPipeline` / `FakeQueryTransformer` for pipeline testing. See [Testing](testing.md#rag-ingestion-tests) for a complete example and test commands.

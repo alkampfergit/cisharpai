@@ -8,10 +8,13 @@ actually answer the question.
 Cisharpai exposes this through `IRerankerClient`, the same shape as `IChatCompletionClient` and
 `IEmbeddingClient`.
 
-| Provider | Reranking |
-|----------|-----------|
-| Cohere | Yes |
-| OpenAI / Azure OpenAI / Azure AI Inference / Anthropic | -- |
+| Provider | Dedicated API | Chat-model fallback |
+|----------|--------------|---------------------|
+| Cohere | Yes | Yes |
+| OpenAI | -- | Yes |
+| Azure OpenAI | -- | Yes |
+| Azure AI Inference | -- | Yes |
+| Anthropic | -- | Yes |
 
 > Cohere rerank models deployed on Azure AI Foundry expose Cohere's own rerank contract rather
 > than a unified Azure endpoint. Point `BaseUrl` at the Azure deployment and use the Cohere
@@ -174,6 +177,59 @@ if (!response.IsSuccess)
 
 The one exception is configuration: if neither `RerankRequest.Model` nor
 `CohereClientOptions.DefaultModel` is set, `RerankAsync` throws `InvalidOperationException`.
+
+## Chat-model reranker (universal fallback)
+
+When a dedicated reranking API is not available, `ChatModelReranker` in `Cisharpai.Rag` uses any
+`IChatCompletionClient` with `IJsonOutputFeature` to score document relevance. The model is
+prompted to rate each document on a 0.0–1.0 scale and return structured JSON.
+
+### Registration
+
+```csharp
+// Use the application's default chat client:
+services.AddChatModelReranker();
+
+// Or provide a specific chat client factory:
+services.AddChatModelReranker(
+    sp => sp.GetRequiredKeyedService<IChatCompletionClient>("reranker-model"));
+```
+
+### Configuration
+
+```csharp
+services.AddChatModelReranker(opts =>
+{
+    opts.Model = "gpt-4o-mini";        // Override the chat client's default model
+    opts.Temperature = 0;               // Default — deterministic scoring
+    opts.SystemPrompt = "Custom...";    // Override the scoring prompt
+});
+```
+
+### Direct usage
+
+```csharp
+var chatClient = /* any IChatCompletionClient with IJsonOutputFeature */;
+var reranker = new ChatModelReranker(chatClient);
+
+var response = await reranker.RerankAsync(new RerankRequest(
+    Query: "What is the capital of France?",
+    Documents: documents,
+    TopN: 3));
+```
+
+### Pipeline integration
+
+```csharp
+var pipeline = new RagPipelineBuilder()
+    .WithRetriever(retriever)
+    .WithReranker(new ChatModelReranker(chatClient))
+    .WithChatClient(chatClient)
+    .Build();
+```
+
+The `ChatModelReranker` implements `IRerankerClient`, so it plugs into the same pipeline slot
+as the Cohere reranker. Use it when you have a chat model but no dedicated reranking API.
 
 ## Testing
 

@@ -16,7 +16,7 @@ public static class CisharpaiClientFactoryExtensions
 
     private sealed class CisharpaiClientFactoryBuilder : ICisharpaiClientFactoryBuilder
     {
-        private readonly HashSet<CisharpaiProvider> _registeredProviders = new();
+        private readonly HashSet<CisharpaiProvider> _registeredProviders = [];
 
         public IServiceCollection Services { get; }
 

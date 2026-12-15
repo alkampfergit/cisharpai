@@ -112,28 +112,6 @@ public sealed class CohereGroundedChatTests
             new DocumentChunk(Text: "Berlin is the capital of Germany.")
         ]);
 
-    private (MockHttpMessageHandler handler, CohereChatCompletionClient client) CreateClientWithResponse(string responseJson)
-    {
-        string? capturedBody = null;
-        var handler = new MockHttpMessageHandler(async (request, _) =>
-        {
-            capturedBody = await request.Content!.ReadAsStringAsync(CancellationToken.None);
-            return new HttpResponseMessage(HttpStatusCode.OK)
-            {
-                Content = new StringContent(responseJson, System.Text.Encoding.UTF8, "application/json")
-            };
-        });
-        CapturedBody = null;
-        _capturedBodyAccessor = () => capturedBody;
-
-        using var httpClient = new HttpClient(handler) { BaseAddress = new Uri("https://api.cohere.com/v2/") };
-        var client = new CohereChatCompletionClient(httpClient, new CohereClientOptions());
-        return (handler, client);
-    }
-
-    private Func<string?>? _capturedBodyAccessor;
-    private string? CapturedBody { get; set; }
-
     private static async Task<(GroundedChatCompletionResponse response, string? capturedBody)> ExecuteGroundedChat(
         string responseJson,
         GroundedChatOptions? options = null,
@@ -499,7 +477,7 @@ public sealed class CohereGroundedChatTests
     }
 
     [Test]
-    public void GroundedChat_EmptyDocuments_ReturnsError()
+    public async Task GroundedChat_EmptyDocuments_ReturnsError()
     {
         using var httpClient = new HttpClient { BaseAddress = new Uri("https://api.cohere.com/v2/") };
         var client = new CohereChatCompletionClient(httpClient, new CohereClientOptions());
@@ -507,12 +485,12 @@ public sealed class CohereGroundedChatTests
         var options = new GroundedChatOptions(Documents: []);
 
         // The ArgumentException is caught internally and returned as an error response
-        var response = client.GetGroundedChatCompletionAsync(CreateRequest(), options).Result;
+        var response = await client.GetGroundedChatCompletionAsync(CreateRequest(), options);
         Assert.That(response.IsSuccess, Is.False);
     }
 
     [Test]
-    public void GroundedChat_InvalidDocument_ReturnsError()
+    public async Task GroundedChat_InvalidDocument_ReturnsError()
     {
         using var httpClient = new HttpClient { BaseAddress = new Uri("https://api.cohere.com/v2/") };
         var client = new CohereChatCompletionClient(httpClient, new CohereClientOptions());
@@ -520,7 +498,7 @@ public sealed class CohereGroundedChatTests
         var options = new GroundedChatOptions(
             Documents: [new DocumentChunk(Id: "doc-1")]); // No Data or Text
 
-        var response = client.GetGroundedChatCompletionAsync(CreateRequest(), options).Result;
+        var response = await client.GetGroundedChatCompletionAsync(CreateRequest(), options);
         Assert.That(response.IsSuccess, Is.False);
     }
 

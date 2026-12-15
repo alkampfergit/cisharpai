@@ -5,15 +5,15 @@ using Cisharpai.Features.Chat;
 using Cisharpai.Helpers;
 using Cisharpai.Models;
 using Cisharpai.Anthropic.Models;
-using Microsoft.Extensions.Http;
 using Microsoft.Extensions.Logging;
 
 namespace Cisharpai.Anthropic;
 
-public sealed class AnthropicChatCompletionClient : IChatCompletionClient, IJsonOutputFeature, IToolCallingFeature, IStreamingChatFeature, IGroundedChatFeature, IPromptCachingFeature, IWebSearchFeature
+public sealed partial class AnthropicChatCompletionClient : IChatCompletionClient, IJsonOutputFeature, IToolCallingFeature, IStreamingChatFeature, IGroundedChatFeature, IPromptCachingFeature, IWebSearchFeature
 {
     private const string MessagesEndpoint = "messages";
     private const string EphemeralCacheType = "ephemeral";
+    private const string MaxTokensStopReason = "max_tokens";
 
     private static readonly JsonSerializerOptions StreamJsonOptions = new()
     {
@@ -22,7 +22,7 @@ public sealed class AnthropicChatCompletionClient : IChatCompletionClient, IJson
 
     private readonly LlmHttpClient _client;
     private readonly AnthropicClientOptions _options;
-    private readonly ILogger<AnthropicChatCompletionClient>? _logger;
+    private readonly ILogger _logger;
 
     public IFeatureCollection Features { get; }
 
@@ -30,7 +30,7 @@ public sealed class AnthropicChatCompletionClient : IChatCompletionClient, IJson
     {
         _client = new LlmHttpClient(httpClient, logger: loggerFactory?.CreateLogger<LlmHttpClient>());
         _options = options;
-        _logger = loggerFactory?.CreateLogger<AnthropicChatCompletionClient>();
+        _logger = (ILogger?)loggerFactory?.CreateLogger<AnthropicChatCompletionClient>() ?? Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance;
 
         var features = new FeatureCollection();
         features.Set<IJsonOutputFeature>(this);
@@ -474,7 +474,7 @@ public sealed class AnthropicChatCompletionClient : IChatCompletionClient, IJson
         {
             source = new AnthropicDocumentSource
             {
-                Type = "custom_content",
+                Type = "content",
                 Content = chunk.Data.Select(kvp => new AnthropicCustomContentBlock
                 {
                     Type = "text",
@@ -520,7 +520,7 @@ public sealed class AnthropicChatCompletionClient : IChatCompletionClient, IJson
             {
                 if (cite is null)
                 {
-                    _logger?.LogWarning("Skipping null citation entry in content block.");
+                    LogNullCitationEntry();
                     continue;
                 }
 
@@ -541,8 +541,7 @@ public sealed class AnthropicChatCompletionClient : IChatCompletionClient, IJson
     {
         if (string.IsNullOrWhiteSpace(cite.Source))
         {
-            _logger?.LogWarning(
-                "Skipping search_result_location citation with missing source.");
+            LogMissingCitationSource();
             return null;
         }
 
@@ -614,7 +613,7 @@ public sealed class AnthropicChatCompletionClient : IChatCompletionClient, IJson
         if (refusal is not null)
             content = string.Empty;
 
-        var incompleteReason = raw.StopReason == "max_tokens" ? "max_tokens" : null;
+        var incompleteReason = raw.StopReason == MaxTokensStopReason ? MaxTokensStopReason : null;
 
         var webSearchCount = raw.Usage.ServerToolUse?.WebSearchRequests;
 
@@ -659,19 +658,19 @@ public sealed class AnthropicChatCompletionClient : IChatCompletionClient, IJson
             {
                 if (cite is null)
                 {
-                    _logger?.LogWarning("Skipping null citation entry in web search content block.");
+                    LogNullWebSearchCitationEntry();
                     continue;
                 }
 
                 if (cite.Type != "web_search_result_location")
                 {
-                    _logger?.LogWarning("Skipping unexpected citation type '{Type}' in web search response.", cite.Type);
+                    LogUnexpectedCitationType(cite.Type);
                     continue;
                 }
 
                 if (string.IsNullOrWhiteSpace(cite.Url))
                 {
-                    _logger?.LogWarning("Skipping web_search_result_location citation with missing URL.");
+                    LogMissingWebSearchCitationUrl();
                     continue;
                 }
 
@@ -680,7 +679,7 @@ public sealed class AnthropicChatCompletionClient : IChatCompletionClient, IJson
                     End: blockStart + blockText.Length,
                     Text: blockText,
                     Sources: [new CitationSource(
-                        Id: cite.Url!,
+                        Id: cite.Url,
                         Data: BuildTitleData(cite.Title),
                         CitedText: cite.CitedText)],
                     Type: cite.Type));
@@ -752,7 +751,7 @@ public sealed class AnthropicChatCompletionClient : IChatCompletionClient, IJson
         if (refusal is not null)
             content = string.Empty;
 
-        var incompleteReason = raw.StopReason == "max_tokens" ? "max_tokens" : null;
+        var incompleteReason = raw.StopReason == MaxTokensStopReason ? MaxTokensStopReason : null;
 
         return new ChatCompletionResponse(
             Content: content,
@@ -776,9 +775,7 @@ public sealed class AnthropicChatCompletionClient : IChatCompletionClient, IJson
 
         if (groundedChatOptions.CitationMode is CitationMode.Accurate or CitationMode.Fast)
         {
-            _logger?.LogWarning(
-                "Anthropic does not distinguish citation modes; CitationMode.{Mode} is treated as Enabled.",
-                groundedChatOptions.CitationMode);
+            LogCitationModeNotDistinguished(groundedChatOptions.CitationMode);
         }
     }
 
@@ -794,7 +791,7 @@ public sealed class AnthropicChatCompletionClient : IChatCompletionClient, IJson
         if (refusal is not null)
             content = string.Empty;
 
-        var incompleteReason = raw.StopReason == "max_tokens" ? "max_tokens" : null;
+        var incompleteReason = raw.StopReason == MaxTokensStopReason ? MaxTokensStopReason : null;
 
         var chatCompletion = new ChatCompletionResponse(
             Content: content,

@@ -1,5 +1,4 @@
 using System.Runtime.CompilerServices;
-using System.Text.Json;
 using Cisharpai.Features;
 using Cisharpai.Features.Chat;
 using Cisharpai.Models;
@@ -29,15 +28,15 @@ public sealed class FakeChatCompletionClient :
     private readonly Queue<ToolCallingResponse> _toolCachingResponses = new();
     private readonly Queue<GroundedChatCompletionResponse> _webSearchResponses = new();
 
-    private readonly List<ChatCompletionRequest> _receivedRequests = new();
-    private readonly List<(ChatCompletionRequest Request, ToolCallingOptions Options)> _receivedToolCallingRequests = new();
-    private readonly List<(ChatCompletionRequest Request, JsonOutputOptions Options)> _receivedJsonOutputRequests = new();
-    private readonly List<(ChatCompletionRequest Request, GroundedChatOptions Options)> _receivedGroundedChatRequests = new();
-    private readonly List<ChatCompletionRequest> _receivedStreamingRequests = new();
-    private readonly List<(ChatCompletionRequest Request, PromptCachingOptions Options)> _receivedPromptCachingRequests = new();
-    private readonly List<(ChatCompletionRequest Request, GroundedChatOptions GroundedOptions, PromptCachingOptions CachingOptions)> _receivedGroundedCachingRequests = new();
-    private readonly List<(ChatCompletionRequest Request, ToolCallingOptions ToolOptions, PromptCachingOptions CachingOptions)> _receivedToolCachingRequests = new();
-    private readonly List<(ChatCompletionRequest Request, WebSearchOptions Options)> _receivedWebSearchRequests = new();
+    private readonly List<ChatCompletionRequest> _receivedRequests = [];
+    private readonly List<(ChatCompletionRequest Request, ToolCallingOptions Options)> _receivedToolCallingRequests = [];
+    private readonly List<(ChatCompletionRequest Request, JsonOutputOptions Options)> _receivedJsonOutputRequests = [];
+    private readonly List<(ChatCompletionRequest Request, GroundedChatOptions Options)> _receivedGroundedChatRequests = [];
+    private readonly List<ChatCompletionRequest> _receivedStreamingRequests = [];
+    private readonly List<(ChatCompletionRequest Request, PromptCachingOptions Options)> _receivedPromptCachingRequests = [];
+    private readonly List<(ChatCompletionRequest Request, GroundedChatOptions GroundedOptions, PromptCachingOptions CachingOptions)> _receivedGroundedCachingRequests = [];
+    private readonly List<(ChatCompletionRequest Request, ToolCallingOptions ToolOptions, PromptCachingOptions CachingOptions)> _receivedToolCachingRequests = [];
+    private readonly List<(ChatCompletionRequest Request, WebSearchOptions Options)> _receivedWebSearchRequests = [];
 
     public FakeChatCompletionClient(FakeChatFeatures enabledFeatures = FakeChatFeatures.All)
     {

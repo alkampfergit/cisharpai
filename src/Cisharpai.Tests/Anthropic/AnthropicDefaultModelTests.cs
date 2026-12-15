@@ -12,7 +12,7 @@ public sealed class AnthropicDefaultModelTests
             "id": "msg-1",
             "type": "message",
             "role": "assistant",
-            "model": "claude-sonnet-4-5-20250929",
+            "model": "claude-sonnet-5-5",
             "content": [
                 { "type": "text", "text": "Hello" }
             ],
@@ -26,7 +26,7 @@ public sealed class AnthropicDefaultModelTests
     {
         var handler = new FakeHttpHandler(ResponseJson);
         using var httpClient = new HttpClient(handler) { BaseAddress = new Uri("https://api.anthropic.com/v1/") };
-        var options = new AnthropicClientOptions { DefaultModel = AnthropicModels.Chat.ClaudeSonnet4_5 };
+        var options = new AnthropicClientOptions { DefaultModel = AnthropicModels.Chat.ClaudeSonnet5_5 };
         var client = new AnthropicChatCompletionClient(httpClient, options);
 
         var request = new ChatCompletionRequest(
@@ -38,7 +38,7 @@ public sealed class AnthropicDefaultModelTests
         Assert.That(response.IsSuccess, Is.True);
         var rawRequest = JsonDocument.Parse(response.RawRequestJson!);
         Assert.That(rawRequest.RootElement.GetProperty("model").GetString(),
-            Is.EqualTo("claude-sonnet-4-5-20250929"));
+            Is.EqualTo("claude-sonnet-5-5"));
     }
 
     [Test]
@@ -46,7 +46,7 @@ public sealed class AnthropicDefaultModelTests
     {
         var handler = new FakeHttpHandler(ResponseJson);
         using var httpClient = new HttpClient(handler) { BaseAddress = new Uri("https://api.anthropic.com/v1/") };
-        var options = new AnthropicClientOptions { DefaultModel = AnthropicModels.Chat.ClaudeSonnet4_5 };
+        var options = new AnthropicClientOptions { DefaultModel = AnthropicModels.Chat.ClaudeSonnet5_5 };
         var client = new AnthropicChatCompletionClient(httpClient, options);
 
         var request = new ChatCompletionRequest(
@@ -81,8 +81,15 @@ public sealed class AnthropicDefaultModelTests
     {
         Assert.Multiple(() =>
         {
+            Assert.That(AnthropicModels.Chat.ClaudeOpus5_5, Is.EqualTo("claude-opus-5-5"));
+            Assert.That(AnthropicModels.Chat.ClaudeSonnet5_5, Is.EqualTo("claude-sonnet-5-5"));
+            Assert.That(AnthropicModels.Chat.ClaudeHaiku5_5, Is.EqualTo("claude-haiku-5-5"));
+            Assert.That(AnthropicModels.Chat.ClaudeOpus5, Is.EqualTo("claude-opus-5"));
+            Assert.That(AnthropicModels.Chat.ClaudeSonnet5, Is.EqualTo("claude-sonnet-5"));
             Assert.That(AnthropicModels.Chat.ClaudeOpus4_5, Is.EqualTo("claude-opus-4-5-20251101"));
+#pragma warning disable CS0618 // Obsolete
             Assert.That(AnthropicModels.Chat.ClaudeSonnet4_5, Is.EqualTo("claude-sonnet-4-5-20250929"));
+#pragma warning restore CS0618
             Assert.That(AnthropicModels.Chat.ClaudeHaiku4_5, Is.EqualTo("claude-haiku-4-5-20251001"));
             Assert.That(AnthropicModels.Chat.ClaudeSonnet4, Is.EqualTo("claude-sonnet-4-20250514"));
             Assert.That(AnthropicModels.Chat.ClaudeHaiku4, Is.EqualTo("claude-haiku-4-20250414"));

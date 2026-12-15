@@ -5,7 +5,6 @@ using Cisharpai.Features.Chat;
 using Cisharpai.Helpers;
 using Cisharpai.Models;
 using Cisharpai.OpenAi.Models;
-using Microsoft.Extensions.Http;
 using Microsoft.Extensions.Logging;
 
 namespace Cisharpai.OpenAi;
@@ -251,7 +250,7 @@ public sealed class OpenAiChatCompletionClient : IChatCompletionClient, IJsonOut
             {
                 Model = model,
                 MaxOutputTokens = request.MaxTokens,
-                Input = new List<object>(await MapMessagesAsync(request.Messages, cancellationToken)),
+                Input = [.. await MapMessagesAsync(request.Messages, cancellationToken)],
                 Tools = webSearchOptions.Enabled ? [new OpenAiResponsesApiTool { Type = "web_search" }] : null,
                 Reasoning = (request.ReasoningEffort ?? _options.ReasoningEffort) is { } effort
                     ? new OpenAiReasoningOption { Effort = effort }
@@ -352,7 +351,7 @@ public sealed class OpenAiChatCompletionClient : IChatCompletionClient, IJsonOut
         {
             Model = request.Model!,
             MaxOutputTokens = request.MaxTokens,
-            Input = new List<object>(await MapMessagesAsync(request.Messages, cancellationToken)),
+            Input = [.. await MapMessagesAsync(request.Messages, cancellationToken)],
             Stream = true,
             Reasoning = (request.ReasoningEffort ?? _options.ReasoningEffort) is { } effort
                 ? new OpenAiReasoningOption { Effort = effort }
@@ -596,7 +595,7 @@ public sealed class OpenAiChatCompletionClient : IChatCompletionClient, IJsonOut
         {
             Model = request.Model!,
             MaxOutputTokens = request.MaxTokens,
-            Input = new List<object>(await MapMessagesAsync(request.Messages, cancellationToken)),
+            Input = [.. await MapMessagesAsync(request.Messages, cancellationToken)],
             Reasoning = (request.ReasoningEffort ?? _options.ReasoningEffort) is { } effort
                 ? new OpenAiReasoningOption { Effort = effort }
                 : null,
@@ -625,7 +624,7 @@ public sealed class OpenAiChatCompletionClient : IChatCompletionClient, IJsonOut
         {
             Model = request.Model!,
             MaxOutputTokens = request.MaxTokens,
-            Input = new List<object>(await MapMessagesAsync(messages, cancellationToken)),
+            Input = [.. await MapMessagesAsync(messages, cancellationToken)],
             Reasoning = (request.ReasoningEffort ?? _options.ReasoningEffort) is { } effort
                 ? new OpenAiReasoningOption { Effort = effort }
                 : null,
