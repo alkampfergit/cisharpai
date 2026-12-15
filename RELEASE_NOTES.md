@@ -2,7 +2,7 @@
 
 This file is included in the NuGet packages. Keep a single line for each user-facing feature added to the library.
 
-## Unreleased
+## 0.5.0
 
 - Fixed `Cisharpai.Rag` `IRagPipeline.AskStreamingAsync`: with chat clients that support native grounded chat (OpenAI, Azure OpenAI, Anthropic, Cohere) the retrieved context was never sent to the model; streaming now always injects the packed chunks into the prompt and parses citation markers.
 - Fixed Anthropic grounded chat with key-value `DocumentChunk.Data`: the document source type is now `content` (was `custom_content`, which the Anthropic API rejects with HTTP 400).
