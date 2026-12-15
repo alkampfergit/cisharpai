@@ -46,7 +46,8 @@ services.AddLogging(b =>
 Every HTTP call is wrapped in a `System.Diagnostics.Activity` span. The source name is a public constant:
 
 ```csharp
-public const string Cisharpai.CisharpaiTelemetry.ActivitySourceName = "Cisharpai";
+// In CisharpaiTelemetry class:
+public const string ActivitySourceName = "Cisharpai";
 ```
 
 If nobody listens, no span is allocated — zero overhead.

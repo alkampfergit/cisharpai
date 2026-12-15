@@ -1,6 +1,6 @@
 # RAG (Retrieval-Augmented Generation)
 
-`Cisharpai.Rag` provides ingestion, retrieval, context packing, query transformation, evaluation, and a composable pipeline. Install `Cisharpai.Rag` alongside a provider package.
+`Cisharpai.Rag` provides ingestion, retrieval, context packing, query transformation, evaluation, and a composable pipeline. Install `Cisharpai.Rag` alongside a provider package. For token-based chunking, also install `Cisharpai.Rag.Tokenizers`. For OpenAI hosted retrieval, also install `Cisharpai.Rag.OpenAi`.
 
 ## Chunking
 
@@ -118,6 +118,15 @@ var fused = RankFusion.ReciprocalRank(new[] { denseResults, lexicalResults });
 ```
 
 ### Hosted Retrieval (OpenAI file_search)
+
+Requires `Cisharpai.Rag.OpenAi`. Register after the OpenAI client:
+
+```csharp
+services.AddOpenAiClient(o => { o.ApiKey = "sk-..."; o.DefaultModel = "gpt-4.1"; });
+services.AddOpenAiHostedRetrieval(o => { o.ApiKey = "sk-..."; });
+```
+
+Then retrieve via the feature:
 
 ```csharp
 var feature = client.Features.Get<IHostedRetrievalFeature>()!;
