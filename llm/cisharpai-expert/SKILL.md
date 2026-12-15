@@ -398,7 +398,7 @@ services.AddAnthropicTokenCounter(o => { o.ApiKey = "..."; o.DefaultModel = "cla
 services.AddAnthropicClient(o => { o.ApiKey = "..."; o.DefaultModel = "claude-sonnet-4-20250514"; });
 
 // OpenAI (local tiktoken counting)
-services.AddSingleton<ITokenCounter>(new TiktokenCounter("o200k_base"));
+services.AddSingleton<ITokenCounter>(new TiktokenCounter("gpt-4o"));
 services.AddOpenAiClient(o => { o.ApiKey = "..."; });
 ```
 

@@ -156,4 +156,35 @@ public sealed class FakeTokenCountingTests
 
         Assert.That(fake.CallCount, Is.EqualTo(1));
     }
+
+    [Test]
+    public async Task FakeResponses_ChatWithTokenCounting_ReturnsConfiguredFake()
+    {
+        var fake = FakeResponses.ChatWithTokenCounting(defaultTokenCount: 42, isApproximate: true);
+
+        var feature = fake.Features.Get<ITokenCountingFeature>()!;
+        var count = await feature.CountTokensAsync("test");
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(count, Is.EqualTo(42));
+            Assert.That(feature.IsApproximate, Is.True);
+            Assert.That(fake.ReceivedTokenCountTexts[0], Is.EqualTo("test"));
+        });
+    }
+
+    [Test]
+    public async Task FakeResponses_ChatWithTokenCounting_DefaultsToExact()
+    {
+        var fake = FakeResponses.ChatWithTokenCounting();
+
+        var feature = fake.Features.Get<ITokenCountingFeature>()!;
+        var count = await feature.CountTokensAsync("hello");
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(count, Is.EqualTo(10));
+            Assert.That(feature.IsApproximate, Is.False);
+        });
+    }
 }

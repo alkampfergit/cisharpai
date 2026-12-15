@@ -93,6 +93,23 @@ public sealed class TokenCountingAutoRegistrationTests
     }
 
     [Test]
+    public void OpenAi_NoTokenCounting_WhenDefaultModelNotSet()
+    {
+        var services = new ServiceCollection();
+
+        services.AddOpenAiClient(opt =>
+        {
+            opt.ApiKey = "test-key";
+        });
+
+        using var provider = services.BuildServiceProvider();
+        var client = provider.GetRequiredService<IChatCompletionClient>();
+
+        var feature = client.Features.Get<ITokenCountingFeature>();
+        Assert.That(feature, Is.Null);
+    }
+
+    [Test]
     public void Anthropic_AutoRegistersTokenCounting_WhenDefaultModelSet()
     {
         var services = new ServiceCollection();
@@ -324,6 +341,42 @@ public sealed class TokenCountingAutoRegistrationTests
 
         var feature = client.Features.Get<ITokenCountingFeature>();
         Assert.That(feature, Is.Not.Null);
+    }
+
+    [Test]
+    public void AddAnthropicTokenCounter_RegistersStandalone()
+    {
+        var services = new ServiceCollection();
+
+        services.AddAnthropicTokenCounter(opt =>
+        {
+            opt.ApiKey = "test-key";
+            opt.DefaultModel = "claude-sonnet-4-20250514";
+        });
+
+        using var provider = services.BuildServiceProvider();
+        var counter = provider.GetRequiredService<ITokenCounter>();
+
+        Assert.That(counter, Is.Not.Null);
+        Assert.That(counter, Is.InstanceOf<AnthropicTokenCounter>());
+    }
+
+    [Test]
+    public void AddAnthropicTokenCounter_Keyed_RegistersStandalone()
+    {
+        var services = new ServiceCollection();
+
+        services.AddAnthropicTokenCounter("claude", opt =>
+        {
+            opt.ApiKey = "test-key";
+            opt.DefaultModel = "claude-sonnet-4-20250514";
+        });
+
+        using var provider = services.BuildServiceProvider();
+        var counter = provider.GetRequiredKeyedService<ITokenCounter>("claude");
+
+        Assert.That(counter, Is.Not.Null);
+        Assert.That(counter, Is.InstanceOf<AnthropicTokenCounter>());
     }
 
     [Test]

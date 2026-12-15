@@ -37,7 +37,7 @@ Console.WriteLine($"Tokens: {tokens} (approximate: {tokenFeature.IsApproximate})
 | Azure OpenAI | `TiktokenCounter` | `false` (exact for GPT models) |
 | Azure AI Inference | Any | `true` (default — model tokenizer unknown) |
 | Anthropic | `AnthropicTokenCounter` | `false` (server-side exact count) |
-| Cohere | `CohereTokenCounter` | `false` (server-side exact count) |
+| Cohere | `CohereTokenCounter` | `false` (server-side; approximate for text > 65K chars due to chunking) |
 
 Azure AI Inference defaults to `isTokenCountApproximate: true` because the deployed model's tokenizer may not match tiktoken. You can override this with `isTokenCountApproximate: false` when you know the model uses a compatible tokenizer.
 
@@ -156,7 +156,7 @@ Pass the counter directly to the client constructor:
 
 ```csharp
 using var httpClient = new HttpClient { BaseAddress = new Uri("https://api.openai.com/v1/") };
-var counter = new TiktokenCounter("o200k_base");
+var counter = new TiktokenCounter("gpt-4o");
 
 var client = new OpenAiChatCompletionClient(httpClient, options, tokenCounter: counter);
 
@@ -201,7 +201,7 @@ Assert.That(fake.ReceivedTokenCountTexts[0], Is.EqualTo("test"));
 Or use `FakeResponses.ChatWithTokenCounting()`:
 
 ```csharp
-var (fake, _) = FakeResponses.ChatWithTokenCounting(defaultTokenCount: 25);
+var fake = FakeResponses.ChatWithTokenCounting(defaultTokenCount: 25);
 ```
 
 See [Testing with Cisharpai](testing.md) for the full testing guide.
