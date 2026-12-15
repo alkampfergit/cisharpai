@@ -369,10 +369,41 @@ All feature interfaces live in the `Cisharpai.Features.Chat` namespace (not `Cis
 | Hosted Retrieval | `IHostedRetrievalFeature` (in `Cisharpai.Rag`) | OpenAI (GPT-5 only, Responses API `file_search` tool) |
 | Prompt Caching | `IPromptCachingFeature` | Anthropic only (control); OpenAI/Azure report cache usage on the unified response without this interface |
 | Image Embedding | `IImageEmbeddingFeature` | Azure AI Inference, Cohere |
+| Token Counting | `ITokenCountingFeature` | All 5 (when `ITokenCounter` is provided) |
 | Multimodal Embedding | `IMultimodalEmbeddingFeature` | Cohere only |
 
 Reranking is not a feature interface — it is its own top-level client (`IRerankerClient`),
 implemented by Cohere only.
+
+### Token Counting on Chat Clients
+
+`ITokenCountingFeature` is a chat-client feature wrapping `ITokenCounter`. Clients accept an optional `ITokenCounter` at construction; when provided, they register a `TokenCountingFeature` adapter in their feature collection.
+
+```csharp
+// Feature discovery
+if (client.Features.Get<ITokenCountingFeature>() is { } tokenFeature)
+{
+    int tokens = await tokenFeature.CountTokensAsync("How many tokens?");
+    bool isApprox = tokenFeature.IsApproximate;
+}
+```
+
+`IsApproximate` is `false` by default; Azure AI Inference sets it to `true` because the deployed model's tokenizer may not match tiktoken.
+
+DI: register a counter before the client — the client auto-resolves it.
+
+```csharp
+// Anthropic (API-backed exact counting)
+services.AddAnthropicTokenCounter(o => { o.ApiKey = "..."; o.DefaultModel = "claude-sonnet-4-20250514"; });
+services.AddAnthropicClient(o => { o.ApiKey = "..."; o.DefaultModel = "claude-sonnet-4-20250514"; });
+
+// OpenAI (local tiktoken counting)
+services.AddSingleton<ITokenCounter>(new TiktokenCounter("o200k_base"));
+services.AddOpenAiClient(o => { o.ApiKey = "..."; });
+```
+
+Available counters: `TiktokenCounter` (local, `Cisharpai.Rag.Tokenizers`), `AnthropicTokenCounter` (API, `Cisharpai.Anthropic`), `CohereTokenCounter` (API, `Cisharpai.Cohere`), `FakeTokenCounter` (`Cisharpai.Testing`).
+
 ## RAG (`Cisharpai.Rag`)
 
 Use the separate `Cisharpai.Rag` package for ingestion, retrieval, and context packing. Ingestion and the built-in `InMemoryRetriever` require an `IEmbeddingClient`; other `IRetriever` implementations use their own backends (search engines, hosted vector stores, SQL) and do not depend on `IEmbeddingClient`. This is independent of `IGroundedChatFeature`; it does not provide storage drivers or generation.

@@ -16,7 +16,8 @@ public sealed class FakeChatCompletionClient :
     IJsonOutputFeature,
     IGroundedChatFeature,
     IPromptCachingFeature,
-    IWebSearchFeature
+    IWebSearchFeature,
+    ITokenCountingFeature
 {
     private readonly Queue<ChatCompletionResponse> _responses = new();
     private readonly Queue<ToolCallingResponse> _toolCallingResponses = new();
@@ -27,6 +28,7 @@ public sealed class FakeChatCompletionClient :
     private readonly Queue<GroundedChatCompletionResponse> _groundedCachingResponses = new();
     private readonly Queue<ToolCallingResponse> _toolCachingResponses = new();
     private readonly Queue<GroundedChatCompletionResponse> _webSearchResponses = new();
+    private readonly Queue<int> _tokenCountResponses = new();
 
     private readonly List<ChatCompletionRequest> _receivedRequests = [];
     private readonly List<(ChatCompletionRequest Request, ToolCallingOptions Options)> _receivedToolCallingRequests = [];
@@ -37,6 +39,7 @@ public sealed class FakeChatCompletionClient :
     private readonly List<(ChatCompletionRequest Request, GroundedChatOptions GroundedOptions, PromptCachingOptions CachingOptions)> _receivedGroundedCachingRequests = [];
     private readonly List<(ChatCompletionRequest Request, ToolCallingOptions ToolOptions, PromptCachingOptions CachingOptions)> _receivedToolCachingRequests = [];
     private readonly List<(ChatCompletionRequest Request, WebSearchOptions Options)> _receivedWebSearchRequests = [];
+    private readonly List<string> _receivedTokenCountTexts = [];
 
     public FakeChatCompletionClient(FakeChatFeatures enabledFeatures = FakeChatFeatures.All)
     {
@@ -54,6 +57,8 @@ public sealed class FakeChatCompletionClient :
             Features.Set<IPromptCachingFeature>(this);
         if (enabledFeatures.HasFlag(FakeChatFeatures.WebSearch))
             Features.Set<IWebSearchFeature>(this);
+        if (enabledFeatures.HasFlag(FakeChatFeatures.TokenCounting))
+            Features.Set<ITokenCountingFeature>(this);
     }
 
     public IFeatureCollection Features { get; }
@@ -73,6 +78,8 @@ public sealed class FakeChatCompletionClient :
     public GroundedChatCompletionResponse? DefaultGroundedCachingResponse { get; set; }
     public ToolCallingResponse? DefaultToolCachingResponse { get; set; }
     public GroundedChatCompletionResponse? DefaultWebSearchResponse { get; set; }
+    public int? DefaultTokenCount { get; set; }
+    public bool IsApproximate { get; set; }
 
     /// <summary>Enqueues a response to be returned by the next call.</summary>
     public void EnqueueResponse(ChatCompletionResponse response) => _responses.Enqueue(response);
@@ -101,6 +108,9 @@ public sealed class FakeChatCompletionClient :
     /// <summary>Enqueues a web search response.</summary>
     public void EnqueueWebSearchResponse(GroundedChatCompletionResponse response) => _webSearchResponses.Enqueue(response);
 
+    /// <summary>Enqueues a token count response.</summary>
+    public void EnqueueTokenCount(int tokenCount) => _tokenCountResponses.Enqueue(tokenCount);
+
     // --- Request capture ---
 
     public IReadOnlyList<ChatCompletionRequest> ReceivedRequests => _receivedRequests;
@@ -112,13 +122,14 @@ public sealed class FakeChatCompletionClient :
     public IReadOnlyList<(ChatCompletionRequest Request, GroundedChatOptions GroundedOptions, PromptCachingOptions CachingOptions)> ReceivedGroundedCachingRequests => _receivedGroundedCachingRequests;
     public IReadOnlyList<(ChatCompletionRequest Request, ToolCallingOptions ToolOptions, PromptCachingOptions CachingOptions)> ReceivedToolCachingRequests => _receivedToolCachingRequests;
     public IReadOnlyList<(ChatCompletionRequest Request, WebSearchOptions Options)> ReceivedWebSearchRequests => _receivedWebSearchRequests;
+    public IReadOnlyList<string> ReceivedTokenCountTexts => _receivedTokenCountTexts;
 
     /// <summary>Total number of calls across all methods.</summary>
     public int CallCount => _receivedRequests.Count + _receivedToolCallingRequests.Count +
                             _receivedJsonOutputRequests.Count + _receivedGroundedChatRequests.Count +
                             _receivedStreamingRequests.Count + _receivedPromptCachingRequests.Count +
                             _receivedGroundedCachingRequests.Count + _receivedToolCachingRequests.Count +
-                            _receivedWebSearchRequests.Count;
+                            _receivedWebSearchRequests.Count + _receivedTokenCountTexts.Count;
 
     /// <summary>Clears all queued responses and captured requests.</summary>
     public void Reset()
@@ -141,6 +152,8 @@ public sealed class FakeChatCompletionClient :
         _receivedToolCachingRequests.Clear();
         _webSearchResponses.Clear();
         _receivedWebSearchRequests.Clear();
+        _tokenCountResponses.Clear();
+        _receivedTokenCountTexts.Clear();
     }
 
     // --- Interface implementations ---
@@ -231,6 +244,21 @@ public sealed class FakeChatCompletionClient :
             yield return chunk;
             await Task.Yield();
         }
+    }
+
+    public ValueTask<int> CountTokensAsync(string text, CancellationToken cancellationToken = default)
+    {
+        _receivedTokenCountTexts.Add(text);
+
+        if (_tokenCountResponses.Count > 0)
+            return new ValueTask<int>(_tokenCountResponses.Dequeue());
+
+        if (DefaultTokenCount is not null)
+            return new ValueTask<int>(DefaultTokenCount.Value);
+
+        throw new InvalidOperationException(
+            $"No queued token count and no default configured for {nameof(FakeChatCompletionClient)}. " +
+            "Enqueue a token count or set DefaultTokenCount before calling CountTokensAsync.");
     }
 
     private static T Dequeue<T>(Queue<T> queue, T? fallback)

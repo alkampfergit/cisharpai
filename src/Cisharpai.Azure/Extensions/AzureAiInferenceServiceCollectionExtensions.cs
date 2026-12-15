@@ -37,7 +37,8 @@ public static class AzureAiInferenceServiceCollectionExtensions
             new AzureAiInferenceChatCompletionClient(
                 sp.GetRequiredService<IHttpClientFactory>().CreateClient(typeof(AzureAiInferenceChatCompletionClient).Name),
                 options,
-                sp.GetService<ILoggerFactory>()));
+                sp.GetService<ILoggerFactory>(),
+                sp.GetService<ITokenCounter>()));
 
         services.AddSingleton<IChatCompletionClient>(sp =>
             sp.GetRequiredService<AzureAiInferenceChatCompletionClient>());
@@ -70,7 +71,8 @@ public static class AzureAiInferenceServiceCollectionExtensions
             new AzureAiInferenceChatCompletionClient(
                 sp.GetRequiredService<IHttpClientFactory>().CreateClient(clientName),
                 options,
-                sp.GetService<ILoggerFactory>()));
+                sp.GetService<ILoggerFactory>(),
+                sp.GetKeyedService<ITokenCounter>(key)));
 
         services.AddKeyedSingleton<IChatCompletionClient>(key, (sp, k) =>
             sp.GetRequiredKeyedService<AzureAiInferenceChatCompletionClient>(k));

@@ -182,6 +182,13 @@ public static class FakeResponses
         new() { DefaultCount = defaultCount };
 
     /// <summary>
+    /// Creates a pre-configured <see cref="FakeChatCompletionClient"/> with token counting enabled
+    /// and a fixed default token count.
+    /// </summary>
+    public static FakeChatCompletionClient ChatWithTokenCounting(int defaultTokenCount = 10, bool isApproximate = false) =>
+        new() { DefaultTokenCount = defaultTokenCount, IsApproximate = isApproximate };
+
+    /// <summary>
     /// Creates a pre-configured <see cref="FakeRetriever"/> with a fixed default response.
     /// </summary>
     public static FakeRetriever Retriever(IReadOnlyList<ScoredChunk> defaultResponse) =>

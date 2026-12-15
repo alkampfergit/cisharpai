@@ -188,6 +188,7 @@ Each feature method has its own queue and default:
 | `GetChatCompletionStreamAsync` | `EnqueueStreamingResponse()` | `DefaultStreamingResponse` |
 | `GetChatCompletionWithCachingAsync` | `EnqueuePromptCachingResponse()` | `DefaultPromptCachingResponse` |
 | `GetChatCompletionWithWebSearchAsync` | `EnqueueWebSearchResponse()` | `DefaultWebSearchResponse` |
+| `CountTokensAsync` | `EnqueueTokenCount()` | `DefaultTokenCount` |
 
 ### Request Capture
 
@@ -220,6 +221,7 @@ Available capture lists:
 | `ReceivedStreamingRequests` | `GetChatCompletionStreamAsync` |
 | `ReceivedPromptCachingRequests` | `GetChatCompletionWithCachingAsync` (includes `PromptCachingOptions`) |
 | `ReceivedWebSearchRequests` | `GetChatCompletionWithWebSearchAsync` (includes `WebSearchOptions`) |
+| `ReceivedTokenCountTexts` | `CountTokensAsync` |
 
 ### Reset
 
@@ -445,7 +447,7 @@ var streaming = bare.Features.Get<IStreamingChatFeature>();
 Assert.That(streaming, Is.Null); // Feature not available
 ```
 
-Available flags: `Streaming`, `ToolCalling`, `JsonOutput`, `GroundedChat`, `PromptCaching`, `WebSearch`, `All`, `None`.
+Available flags: `Streaming`, `ToolCalling`, `JsonOutput`, `GroundedChat`, `PromptCaching`, `WebSearch`, `TokenCounting`, `All`, `None`.
 
 ### FakeEmbeddingFeatures
 
@@ -693,6 +695,10 @@ public async Task ConversationAgent_HandlesMultipleTurns()
 | `ReceivedPromptCachingRequests` | `IReadOnlyList<(Request, Options)>` | Captured prompt caching requests |
 | `ReceivedGroundedCachingRequests` | `IReadOnlyList<(Request, GroundedOptions, CachingOptions)>` | Captured grounded + caching requests |
 | `ReceivedToolCachingRequests` | `IReadOnlyList<(Request, ToolOptions, CachingOptions)>` | Captured tool + caching requests |
+| `DefaultTokenCount` | `int?` | Fallback for `CountTokensAsync` |
+| `IsApproximate` | `bool` | Whether the fake reports approximate counts |
+| `EnqueueTokenCount(int)` | `void` | Queue a token count (FIFO) |
+| `ReceivedTokenCountTexts` | `IReadOnlyList<string>` | Captured token count input texts |
 | `Reset()` | `void` | Clears all queues and captured requests |
 
 ### FakeEmbeddingClient

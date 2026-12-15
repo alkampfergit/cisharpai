@@ -2,6 +2,10 @@
 
 This file is included in the NuGet packages. Keep a single line for each user-facing feature added to the library.
 
+## Unreleased
+
+- `ITokenCountingFeature`: token counting as an optional chat-client feature — all 5 providers register it when an `ITokenCounter` is supplied at construction. New `AnthropicTokenCounter` backed by `POST /v1/messages/count_tokens`. DI: `AddAnthropicTokenCounter()`.
+
 ## 0.5.0
 
 - Fixed `Cisharpai.Rag` `IRagPipeline.AskStreamingAsync`: with chat clients that support native grounded chat (OpenAI, Azure OpenAI, Anthropic, Cohere) the retrieved context was never sent to the model; streaming now always injects the packed chunks into the prompt and parses citation markers.
