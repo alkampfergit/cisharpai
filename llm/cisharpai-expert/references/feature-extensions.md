@@ -52,7 +52,7 @@ if (client.Features.Get<IStreamingChatFeature>() is { } streaming)
 | `IImageEmbeddingFeature` | Single image embedding | Azure AI Inference, Cohere |
 | `IMultimodalEmbeddingFeature` | Mixed text + image embedding | Cohere only |
 
-All feature interfaces live in the `Cisharpai.Features.Chat` namespace.
+Chat feature interfaces live in the `Cisharpai.Features.Chat` namespace. Embedding feature interfaces (`IImageEmbeddingFeature`, `IMultimodalEmbeddingFeature`) live in the `Cisharpai.Features.Embeddings` namespace.
 
 ## Checking Multiple Features
 

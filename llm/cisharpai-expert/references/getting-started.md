@@ -51,7 +51,9 @@ services.AddCohereChatClient(o => { o.ApiKey = "..."; o.DefaultModel = "command-
 
 ```csharp
 using Cisharpai.Models;
+using Microsoft.Extensions.DependencyInjection;
 
+var provider = services.BuildServiceProvider();
 var client = provider.GetRequiredService<IChatCompletionClient>();
 
 var request = new ChatCompletionRequest(

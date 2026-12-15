@@ -85,8 +85,13 @@ var claude = sp.GetRequiredKeyedService<IChatCompletionClient>("anthropic");
 
 ## How do I handle streaming timeouts?
 
-Call `services.AddCisharpaiStreamingResilienceHandler()` for long-running streams to avoid the default HTTP timeout cutting the connection:
+Chain `.AddCisharpaiStreamingResilienceHandler()` on the `IHttpClientBuilder` returned by the provider's DI extension. This disables per-attempt and total request timeouts for that provider's HttpClient:
 
 ```csharp
+// For static Create(...) APIs:
 services.AddHttpClient("cisharpai").AddCisharpaiStreamingResilienceHandler();
+
+// For DI-registered clients (recommended):
+services.AddOpenAiClient(o => { o.ApiKey = "sk-..."; })
+    .AddCisharpaiStreamingResilienceHandler();
 ```
