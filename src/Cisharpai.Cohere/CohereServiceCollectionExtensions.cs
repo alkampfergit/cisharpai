@@ -81,11 +81,13 @@ public static class CohereServiceCollectionExtensions
         builder.AddCisharpaiResilienceHandler();
 
         services.AddTransient(sp =>
-            new CohereChatCompletionClient(
-                sp.GetRequiredService<IHttpClientFactory>().CreateClient(typeof(CohereChatCompletionClient).Name),
-                options,
-                sp.GetService<ILoggerFactory>(),
-                sp.GetService<ITokenCounter>()));
+        {
+            var httpClient = sp.GetRequiredService<IHttpClientFactory>().CreateClient(typeof(CohereChatCompletionClient).Name);
+            var loggerFactory = sp.GetService<ILoggerFactory>();
+            var tokenCounter = sp.GetService<ITokenCounter>()
+                ?? CreateCohereTokenCounter(httpClient, options, loggerFactory);
+            return new CohereChatCompletionClient(httpClient, options, loggerFactory, tokenCounter);
+        });
 
         services.AddSingleton<IChatCompletionClient>(sp =>
             sp.GetRequiredService<CohereChatCompletionClient>());
@@ -113,16 +115,25 @@ public static class CohereServiceCollectionExtensions
         builder.AddCisharpaiResilienceHandler();
 
         services.AddKeyedTransient<CohereChatCompletionClient>(key, (sp, _) =>
-            new CohereChatCompletionClient(
-                sp.GetRequiredService<IHttpClientFactory>().CreateClient(clientName),
-                options,
-                sp.GetService<ILoggerFactory>(),
-                sp.GetKeyedService<ITokenCounter>(key)));
+        {
+            var httpClient = sp.GetRequiredService<IHttpClientFactory>().CreateClient(clientName);
+            var loggerFactory = sp.GetService<ILoggerFactory>();
+            var tokenCounter = sp.GetKeyedService<ITokenCounter>(key)
+                ?? CreateCohereTokenCounter(httpClient, options, loggerFactory);
+            return new CohereChatCompletionClient(httpClient, options, loggerFactory, tokenCounter);
+        });
 
         services.AddKeyedSingleton<IChatCompletionClient>(key, (sp, k) =>
             sp.GetRequiredKeyedService<CohereChatCompletionClient>(k));
 
         return builder;
+    }
+
+    private static CohereTokenCounter? CreateCohereTokenCounter(
+        HttpClient httpClient, CohereClientOptions options, ILoggerFactory? loggerFactory)
+    {
+        if (options.DefaultModel is null) return null;
+        return new CohereTokenCounter(httpClient, options, options.DefaultModel, loggerFactory);
     }
 
     public static IHttpClientBuilder AddCohereRerankerClient(

@@ -38,7 +38,7 @@ public static class AzureOpenAiServiceCollectionExtensions
                 sp.GetRequiredService<IHttpClientFactory>().CreateClient(typeof(AzureOpenAiChatCompletionClient).Name),
                 options,
                 sp.GetService<ILoggerFactory>(),
-                sp.GetService<ITokenCounter>()));
+                sp.GetService<ITokenCounter>() ?? Common.AzureTiktokenCounter.TryCreate(options.ModelName ?? options.DefaultModel ?? options.DeploymentName)));
 
         services.AddSingleton<IChatCompletionClient>(sp =>
             sp.GetRequiredService<AzureOpenAiChatCompletionClient>());
@@ -72,7 +72,7 @@ public static class AzureOpenAiServiceCollectionExtensions
                 sp.GetRequiredService<IHttpClientFactory>().CreateClient(clientName),
                 options,
                 sp.GetService<ILoggerFactory>(),
-                sp.GetKeyedService<ITokenCounter>(key)));
+                sp.GetKeyedService<ITokenCounter>(key) ?? Common.AzureTiktokenCounter.TryCreate(options.ModelName ?? options.DefaultModel ?? options.DeploymentName)));
 
         services.AddKeyedSingleton<IChatCompletionClient>(key, (sp, k) =>
             sp.GetRequiredKeyedService<AzureOpenAiChatCompletionClient>(k));

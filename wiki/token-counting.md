@@ -25,9 +25,7 @@ Console.WriteLine($"Tokens: {tokens} (approximate: {tokenFeature.IsApproximate})
 
 `ITokenCountingFeature` is a **chat-client feature** — it lives on the client's `Features` collection, not on the counter itself. Under the hood, each chat client accepts an optional `ITokenCounter` at construction. When one is provided, the client wraps it in a `TokenCountingFeature` adapter and registers it in its feature collection.
 
-This means:
-- **No counter registered → feature is `null`** — `Features.Get<ITokenCountingFeature>()` returns null.
-- **Counter registered → feature is discoverable** — same `Get<T>()` pattern as streaming, tool calling, etc.
+**When using DI, token counting is automatic.** Each provider's `Add*Client()` extension auto-creates the appropriate token counter when no explicit `ITokenCounter` is registered in the service provider. You don't need to wire up counters manually — just set `DefaultModel` in your options and the feature is discoverable on the resolved client.
 
 ### IsApproximate
 
@@ -43,81 +41,114 @@ This means:
 
 Azure AI Inference defaults to `isTokenCountApproximate: true` because the deployed model's tokenizer may not match tiktoken. You can override this with `isTokenCountApproximate: false` when you know the model uses a compatible tokenizer.
 
-## DI Registration
+## DI Registration (Zero-Config)
 
-Register a token counter before the chat client — the client picks it up automatically from the service provider.
+Token counting is automatic when using DI — just set `DefaultModel` in your options. No separate token counter registration is needed.
 
-### OpenAI / Azure OpenAI with TiktokenCounter
+### OpenAI
 
 ```csharp
-using Cisharpai.Rag.Tokenizers;
-
-// Register the local tiktoken counter
-services.AddSingleton<ITokenCounter>(new TiktokenCounter("o200k_base"));
-
-// Register the chat client — it auto-resolves ITokenCounter from DI
+// That's it — tiktoken counter is auto-created from DefaultModel
 services.AddOpenAiClient(o =>
 {
     o.ApiKey = "sk-...";
-    o.DefaultModel = "gpt-4.1-mini";
+    o.DefaultModel = "gpt-4o";
 });
+
+// Resolve and use
+var client = provider.GetRequiredService<IChatCompletionClient>();
+var feature = client.Features.Get<ITokenCountingFeature>()!;
+int tokens = await feature.CountTokensAsync("How many tokens is this?");
+Console.WriteLine($"Tokens: {tokens}"); // exact count via tiktoken
 ```
 
-### Anthropic with AnthropicTokenCounter
+### Anthropic
 
 ```csharp
-// Register the Anthropic token counter (calls POST /v1/messages/count_tokens)
-services.AddAnthropicTokenCounter(o =>
-{
-    o.ApiKey = "sk-ant-...";
-    o.DefaultModel = "claude-sonnet-4-20250514";
-});
-
-// Register the chat client — it auto-resolves ITokenCounter from DI
+// Token counter auto-created — calls POST /v1/messages/count_tokens
 services.AddAnthropicClient(o =>
 {
     o.ApiKey = "sk-ant-...";
     o.DefaultModel = "claude-sonnet-4-20250514";
 });
+
+var client = provider.GetRequiredService<IChatCompletionClient>();
+var feature = client.Features.Get<ITokenCountingFeature>()!;
+int tokens = await feature.CountTokensAsync("Count my tokens");
+// Exact server-side count, IsApproximate = false
 ```
 
-### Cohere with CohereTokenCounter
+### Azure OpenAI
 
 ```csharp
-// Register the Cohere token counter (calls POST /v1/tokenize)
-services.AddCohereTokenCounter(o =>
+services.AddAzureOpenAiClient(o =>
 {
-    o.ApiKey = "co-...";
-    o.DefaultModel = "command-a-03-2025";
+    o.ApiKey = "...";
+    o.Endpoint = "https://myresource.openai.azure.com";
+    o.DeploymentName = "gpt-4o";
+    // Optional: set ModelName when deployment name is opaque
+    // o.ModelName = "gpt-4o";
 });
+// Tiktoken counter auto-created from ModelName ?? DefaultModel ?? DeploymentName
+```
 
-services.AddCohereClient(o =>
+### Azure AI Inference
+
+```csharp
+services.AddAzureAiInferenceChatCompletion(o =>
+{
+    o.ApiKey = "...";
+    o.Endpoint = "https://myendpoint.inference.ai.azure.com";
+    o.ModelId = "Llama-3-8B-Instruct";
+});
+// Tiktoken counter auto-created as approximation (IsApproximate = true)
+// Falls back to gpt-4o encoding for non-GPT models
+```
+
+### Cohere
+
+```csharp
+// Token counter auto-created — calls POST /v2/tokenize
+services.AddCohereChatClient(o =>
 {
     o.ApiKey = "co-...";
     o.DefaultModel = "command-a-03-2025";
 });
+```
+
+### Overriding the Default Counter
+
+If you register your own `ITokenCounter` in DI, it takes precedence over the auto-created one:
+
+```csharp
+// Your custom counter wins
+services.AddSingleton<ITokenCounter>(myCustomCounter);
+services.AddOpenAiClient(o => { ... });
 ```
 
 ### Keyed Services
 
-For multi-provider setups, use keyed registrations:
+For multi-provider setups, each keyed client auto-creates its own counter:
 
 ```csharp
-services.AddSingleton<ITokenCounter>(new TiktokenCounter("o200k_base"));
-services.AddKeyedSingleton<ITokenCounter>("anthropic",
-    (sp, _) => sp.GetRequiredService<AnthropicTokenCounter>());
-
-services.AddAnthropicTokenCounter("anthropic", o =>
+services.AddOpenAiClient("openai", o =>
 {
-    o.ApiKey = "sk-ant-...";
-    o.DefaultModel = "claude-sonnet-4-20250514";
+    o.ApiKey = "sk-...";
+    o.DefaultModel = "gpt-4o";
 });
+
 services.AddAnthropicClient("anthropic", o =>
 {
     o.ApiKey = "sk-ant-...";
     o.DefaultModel = "claude-sonnet-4-20250514";
 });
+
+// Each gets the right tokenizer — no cross-contamination
+var openai = provider.GetRequiredKeyedService<IChatCompletionClient>("openai");
+var anthropic = provider.GetRequiredKeyedService<IChatCompletionClient>("anthropic");
 ```
+
+You can still override per key with `AddKeyedSingleton<ITokenCounter>(key, ...)` if needed.
 
 ## Manual Wiring (Without DI)
 

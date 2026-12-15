@@ -21,11 +21,13 @@ public static class AnthropicServiceCollectionExtensions
         builder.AddCisharpaiResilienceHandler();
 
         services.AddTransient(sp =>
-            new AnthropicChatCompletionClient(
-                sp.GetRequiredService<IHttpClientFactory>().CreateClient(typeof(AnthropicChatCompletionClient).Name),
-                options,
-                sp.GetService<ILoggerFactory>(),
-                sp.GetService<ITokenCounter>()));
+        {
+            var httpClient = sp.GetRequiredService<IHttpClientFactory>().CreateClient(typeof(AnthropicChatCompletionClient).Name);
+            var loggerFactory = sp.GetService<ILoggerFactory>();
+            var tokenCounter = sp.GetService<ITokenCounter>()
+                ?? CreateAnthropicTokenCounter(httpClient, options, loggerFactory);
+            return new AnthropicChatCompletionClient(httpClient, options, loggerFactory, tokenCounter);
+        });
 
         services.AddSingleton<IChatCompletionClient>(sp =>
             sp.GetRequiredService<AnthropicChatCompletionClient>());
@@ -52,16 +54,25 @@ public static class AnthropicServiceCollectionExtensions
         builder.AddCisharpaiResilienceHandler();
 
         services.AddKeyedTransient<AnthropicChatCompletionClient>(key, (sp, _) =>
-            new AnthropicChatCompletionClient(
-                sp.GetRequiredService<IHttpClientFactory>().CreateClient(clientName),
-                options,
-                sp.GetService<ILoggerFactory>(),
-                sp.GetKeyedService<ITokenCounter>(key)));
+        {
+            var httpClient = sp.GetRequiredService<IHttpClientFactory>().CreateClient(clientName);
+            var loggerFactory = sp.GetService<ILoggerFactory>();
+            var tokenCounter = sp.GetKeyedService<ITokenCounter>(key)
+                ?? CreateAnthropicTokenCounter(httpClient, options, loggerFactory);
+            return new AnthropicChatCompletionClient(httpClient, options, loggerFactory, tokenCounter);
+        });
 
         services.AddKeyedSingleton<IChatCompletionClient>(key, (sp, k) =>
             sp.GetRequiredKeyedService<AnthropicChatCompletionClient>(k));
 
         return builder;
+    }
+
+    private static AnthropicTokenCounter? CreateAnthropicTokenCounter(
+        HttpClient httpClient, AnthropicClientOptions options, ILoggerFactory? loggerFactory)
+    {
+        if (options.DefaultModel is null) return null;
+        return new AnthropicTokenCounter(httpClient, options, loggerFactory);
     }
 
     public static IHttpClientBuilder AddAnthropicTokenCounter(
