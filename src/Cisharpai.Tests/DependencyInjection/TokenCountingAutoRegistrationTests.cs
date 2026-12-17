@@ -124,7 +124,11 @@ public sealed class TokenCountingAutoRegistrationTests
         var client = provider.GetRequiredService<IChatCompletionClient>();
 
         var feature = client.Features.Get<ITokenCountingFeature>();
-        Assert.That(feature, Is.Not.Null);
+        Assert.Multiple(() =>
+        {
+            Assert.That(feature, Is.Not.Null);
+            Assert.That(feature!.IsApproximate, Is.True);
+        });
     }
 
     [Test]
@@ -159,7 +163,11 @@ public sealed class TokenCountingAutoRegistrationTests
         var client = provider.GetRequiredKeyedService<IChatCompletionClient>("claude");
 
         var feature = client.Features.Get<ITokenCountingFeature>();
-        Assert.That(feature, Is.Not.Null);
+        Assert.Multiple(() =>
+        {
+            Assert.That(feature, Is.Not.Null);
+            Assert.That(feature!.IsApproximate, Is.True);
+        });
     }
 
     [Test]
@@ -179,7 +187,11 @@ public sealed class TokenCountingAutoRegistrationTests
         var client = provider.GetRequiredService<IChatCompletionClient>();
 
         var feature = client.Features.Get<ITokenCountingFeature>();
-        Assert.That(feature, Is.Not.Null);
+        Assert.Multiple(() =>
+        {
+            Assert.That(feature, Is.Not.Null);
+            Assert.That(feature!.IsApproximate, Is.False);
+        });
     }
 
     [Test]

@@ -36,10 +36,10 @@ Console.WriteLine($"Tokens: {tokens} (approximate: {tokenFeature.IsApproximate})
 | OpenAI | `TiktokenCounter` | `false` (exact for GPT models) |
 | Azure OpenAI | `TiktokenCounter` | `false` (exact for GPT models) |
 | Azure AI Inference | Any | `true` (default — model tokenizer unknown) |
-| Anthropic | `AnthropicTokenCounter` | `false` (server-side exact count) |
+| Anthropic | `AnthropicTokenCounter` | `true` (server-side estimate) |
 | Cohere | `CohereTokenCounter` | `false` (server-side; approximate for text > 65K chars due to chunking) |
 
-Azure AI Inference defaults to `isTokenCountApproximate: true` because the deployed model's tokenizer may not match tiktoken. You can override this with `isTokenCountApproximate: false` when you know the model uses a compatible tokenizer.
+Anthropic defaults to `IsApproximate = true` because the server-side `/v1/messages/count_tokens` endpoint returns estimates per [Anthropic's documentation](https://docs.anthropic.com/en/docs/build-with-claude/token-counting). Azure AI Inference also defaults to `isTokenCountApproximate: true` because the deployed model's tokenizer may not match tiktoken. You can override Azure AI Inference with `isTokenCountApproximate: false` when you know the model uses a compatible tokenizer.
 
 ## DI Registration (Zero-Config)
 
@@ -75,7 +75,7 @@ services.AddAnthropicClient(o =>
 var client = provider.GetRequiredService<IChatCompletionClient>();
 var feature = client.Features.Get<ITokenCountingFeature>()!;
 int tokens = await feature.CountTokensAsync("Count my tokens");
-// Exact server-side count, IsApproximate = false
+// Server-side estimate, IsApproximate = true
 ```
 
 ### Azure OpenAI

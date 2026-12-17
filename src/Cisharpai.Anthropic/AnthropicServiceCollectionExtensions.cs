@@ -24,9 +24,11 @@ public static class AnthropicServiceCollectionExtensions
         {
             var httpClient = sp.GetRequiredService<IHttpClientFactory>().CreateClient(typeof(AnthropicChatCompletionClient).Name);
             var loggerFactory = sp.GetService<ILoggerFactory>();
-            var tokenCounter = sp.GetService<ITokenCounter>()
+            var userCounter = sp.GetService<ITokenCounter>();
+            var tokenCounter = userCounter
                 ?? CreateAnthropicTokenCounter(httpClient, options, loggerFactory);
-            return new AnthropicChatCompletionClient(httpClient, options, loggerFactory, tokenCounter);
+            var isApproximate = userCounter is null && tokenCounter is not null;
+            return new AnthropicChatCompletionClient(httpClient, options, loggerFactory, tokenCounter, isApproximate);
         });
 
         services.AddSingleton<IChatCompletionClient>(sp =>
@@ -57,9 +59,11 @@ public static class AnthropicServiceCollectionExtensions
         {
             var httpClient = sp.GetRequiredService<IHttpClientFactory>().CreateClient(clientName);
             var loggerFactory = sp.GetService<ILoggerFactory>();
-            var tokenCounter = sp.GetKeyedService<ITokenCounter>(key)
+            var userCounter = sp.GetKeyedService<ITokenCounter>(key);
+            var tokenCounter = userCounter
                 ?? CreateAnthropicTokenCounter(httpClient, options, loggerFactory);
-            return new AnthropicChatCompletionClient(httpClient, options, loggerFactory, tokenCounter);
+            var isApproximate = userCounter is null && tokenCounter is not null;
+            return new AnthropicChatCompletionClient(httpClient, options, loggerFactory, tokenCounter, isApproximate);
         });
 
         services.AddKeyedSingleton<IChatCompletionClient>(key, (sp, k) =>
