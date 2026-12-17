@@ -388,12 +388,12 @@ if (client.Features.Get<ITokenCountingFeature>() is { } tokenFeature)
 }
 ```
 
-`IsApproximate` is `false` by default; Azure AI Inference sets it to `true` because the deployed model's tokenizer may not match tiktoken.
+`IsApproximate` is `false` by default; Azure AI Inference sets it to `true` because the deployed model's tokenizer may not match tiktoken. Anthropic also sets it to `true` because the server-side `/v1/messages/count_tokens` endpoint returns estimates.
 
 DI: register a counter before the client — the client auto-resolves it.
 
 ```csharp
-// Anthropic (API-backed exact counting)
+// Anthropic (API-backed approximate counting)
 services.AddAnthropicTokenCounter(o => { o.ApiKey = "..."; o.DefaultModel = "claude-sonnet-4-20250514"; });
 services.AddAnthropicClient(o => { o.ApiKey = "..."; o.DefaultModel = "claude-sonnet-4-20250514"; });
 

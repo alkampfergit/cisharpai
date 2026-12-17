@@ -31,7 +31,7 @@ public sealed class AnthropicTokenCountingTests
     }
 
     [Test]
-    public void Feature_IsNotApproximate()
+    public void Feature_IsNotApproximate_WhenCustomCounter()
     {
         var counter = new FakeTokenCounter { DefaultCount = 1 };
         using var httpClient = new HttpClient() { BaseAddress = new Uri("https://api.anthropic.com/v1/") };
@@ -40,6 +40,18 @@ public sealed class AnthropicTokenCountingTests
         var feature = client.Features.Get<ITokenCountingFeature>()!;
 
         Assert.That(feature.IsApproximate, Is.False);
+    }
+
+    [Test]
+    public void Feature_IsApproximate_WhenMarkedAsApproximate()
+    {
+        var counter = new FakeTokenCounter { DefaultCount = 1 };
+        using var httpClient = new HttpClient() { BaseAddress = new Uri("https://api.anthropic.com/v1/") };
+        var client = new AnthropicChatCompletionClient(httpClient, new AnthropicClientOptions(), tokenCounter: counter, isTokenCountApproximate: true);
+
+        var feature = client.Features.Get<ITokenCountingFeature>()!;
+
+        Assert.That(feature.IsApproximate, Is.True);
     }
 
     [Test]

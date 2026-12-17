@@ -26,7 +26,7 @@ public sealed partial class AnthropicChatCompletionClient : IChatCompletionClien
 
     public IFeatureCollection Features { get; }
 
-    public AnthropicChatCompletionClient(HttpClient httpClient, AnthropicClientOptions options, ILoggerFactory? loggerFactory = null, ITokenCounter? tokenCounter = null)
+    public AnthropicChatCompletionClient(HttpClient httpClient, AnthropicClientOptions options, ILoggerFactory? loggerFactory = null, ITokenCounter? tokenCounter = null, bool isTokenCountApproximate = false)
     {
         _client = new LlmHttpClient(httpClient, logger: loggerFactory?.CreateLogger<LlmHttpClient>());
         _options = options;
@@ -40,7 +40,7 @@ public sealed partial class AnthropicChatCompletionClient : IChatCompletionClien
         features.Set<IPromptCachingFeature>(this);
         features.Set<IWebSearchFeature>(this);
         if (tokenCounter is not null)
-            features.Set<ITokenCountingFeature>(new TokenCountingFeature(tokenCounter));
+            features.Set<ITokenCountingFeature>(new TokenCountingFeature(tokenCounter, isTokenCountApproximate));
         Features = features;
     }
 
@@ -49,14 +49,15 @@ public sealed partial class AnthropicChatCompletionClient : IChatCompletionClien
         AnthropicClientOptions options,
         string handlerName = "cisharpai",
         ILoggerFactory? loggerFactory = null,
-        ITokenCounter? tokenCounter = null)
+        ITokenCounter? tokenCounter = null,
+        bool isTokenCountApproximate = false)
     {
         var http = new HttpClient(new AnthropicAuthenticationHandler(options) { InnerHandler = handlerFactory.CreateHandler(handlerName) })
         {
             BaseAddress = new Uri(options.BaseUrl),
             Timeout = TimeSpan.FromMinutes(2)
         };
-        return new AnthropicChatCompletionClient(http, options, loggerFactory, tokenCounter);
+        return new AnthropicChatCompletionClient(http, options, loggerFactory, tokenCounter, isTokenCountApproximate);
     }
 
     public async Task<ChatCompletionResponse> GetChatCompletionAsync(
