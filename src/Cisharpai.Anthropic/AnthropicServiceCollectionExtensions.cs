@@ -27,7 +27,7 @@ public static class AnthropicServiceCollectionExtensions
             var userCounter = sp.GetService<ITokenCounter>();
             var tokenCounter = userCounter
                 ?? CreateAnthropicTokenCounter(httpClient, options, loggerFactory);
-            var isApproximate = userCounter is null && tokenCounter is not null;
+            var isApproximate = tokenCounter is AnthropicTokenCounter;
             return new AnthropicChatCompletionClient(httpClient, options, loggerFactory, tokenCounter, isApproximate);
         });
 
@@ -62,7 +62,7 @@ public static class AnthropicServiceCollectionExtensions
             var userCounter = sp.GetKeyedService<ITokenCounter>(key);
             var tokenCounter = userCounter
                 ?? CreateAnthropicTokenCounter(httpClient, options, loggerFactory);
-            var isApproximate = userCounter is null && tokenCounter is not null;
+            var isApproximate = tokenCounter is AnthropicTokenCounter;
             return new AnthropicChatCompletionClient(httpClient, options, loggerFactory, tokenCounter, isApproximate);
         });
 

@@ -356,6 +356,34 @@ public sealed class TokenCountingAutoRegistrationTests
     }
 
     [Test]
+    public void Anthropic_ExplicitAnthropicTokenCounter_StillMarkedApproximate()
+    {
+        var services = new ServiceCollection();
+
+        services.AddAnthropicTokenCounter(opt =>
+        {
+            opt.ApiKey = "test-key";
+            opt.DefaultModel = "claude-sonnet-4-20250514";
+        });
+
+        services.AddAnthropicClient(opt =>
+        {
+            opt.ApiKey = "test-key";
+            opt.DefaultModel = "claude-sonnet-4-20250514";
+        });
+
+        using var provider = services.BuildServiceProvider();
+        var client = provider.GetRequiredService<IChatCompletionClient>();
+
+        var feature = client.Features.Get<ITokenCountingFeature>();
+        Assert.Multiple(() =>
+        {
+            Assert.That(feature, Is.Not.Null);
+            Assert.That(feature!.IsApproximate, Is.True);
+        });
+    }
+
+    [Test]
     public void AddAnthropicTokenCounter_RegistersStandalone()
     {
         var services = new ServiceCollection();
