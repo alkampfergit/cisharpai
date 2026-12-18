@@ -27,8 +27,9 @@ public sealed class AnthropicClientFactoryProvider : IClientFactoryProvider
         var httpClient = CreateHttpClient(serviceProvider, config);
         var loggerFactory = serviceProvider.GetService<ILoggerFactory>();
         var tokenCounter = serviceProvider.GetService<ITokenCounter>();
+        var isApproximate = tokenCounter is AnthropicTokenCounter;
 
-        var client = new AnthropicChatCompletionClient(httpClient, options, loggerFactory, tokenCounter);
+        var client = new AnthropicChatCompletionClient(httpClient, options, loggerFactory, tokenCounter, isApproximate);
         return CisharpaiClientFactoryResult<IChatCompletionClient>.Success(client);
     }
 
