@@ -286,15 +286,20 @@ public sealed class LlmHttpClientStreamTests
         }
 
         Assert.That(results, Has.Count.EqualTo(2));
-        Assert.That(logger.Entries, Has.Count.EqualTo(5));
+        Assert.That(logger.Entries, Has.Count.EqualTo(6));
 
         var startLog = logger.Entries[0];
-        var firstChunkLog = logger.Entries[2];
-        var completionLog = logger.Entries[4];
+        var bodyLog = logger.Entries[1];
+        var firstChunkLog = logger.Entries[3];
+        var completionLog = logger.Entries[5];
 
         Assert.Multiple(() =>
         {
+            Assert.That(startLog.LogLevel, Is.EqualTo(LogLevel.Information));
             Assert.That(startLog.Properties["RequestUri"], Is.EqualTo("https://test.com/api/test"));
+            Assert.That(startLog.Properties.ContainsKey("RequestBody"), Is.False);
+            Assert.That(bodyLog.LogLevel, Is.EqualTo(LogLevel.Debug));
+            Assert.That(bodyLog.Properties.ContainsKey("RequestBody"), Is.True);
             Assert.That(firstChunkLog.Properties["ChunkIndex"], Is.EqualTo(1));
             Assert.That(firstChunkLog.Properties["ResponseChunk"], Is.EqualTo("{\"content\":\"Hello\"}"));
             Assert.That(completionLog.Properties["ChunkCount"], Is.EqualTo(2));

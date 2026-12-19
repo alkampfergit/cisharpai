@@ -450,21 +450,32 @@ public sealed class LlmHttpClientTests
 
         await client.PostAsync<object, JsonElement>("api/test", new { Name = "test" });
 
-        Assert.That(logger.Entries, Has.Count.EqualTo(2));
+        Assert.That(logger.Entries, Has.Count.EqualTo(4));
 
         var requestLog = logger.Entries[0];
-        var responseLog = logger.Entries[1];
+        var requestBodyLog = logger.Entries[1];
+        var responseLog = logger.Entries[2];
+        var responseBodyLog = logger.Entries[3];
 
         Assert.Multiple(() =>
         {
             Assert.That(requestLog.LogLevel, Is.EqualTo(LogLevel.Information));
             Assert.That(requestLog.Properties["HttpMethod"], Is.EqualTo("POST"));
             Assert.That(requestLog.Properties["RequestUri"], Is.EqualTo("https://test.com/api/test"));
-            Assert.That(requestLog.Properties["RequestBody"], Is.EqualTo("{\"name\":\"test\"}"));
+            Assert.That(requestLog.Properties.ContainsKey("RequestBody"), Is.False);
+
+            Assert.That(requestBodyLog.LogLevel, Is.EqualTo(LogLevel.Debug));
+            Assert.That(requestBodyLog.Properties["RequestBody"], Is.EqualTo("{\"name\":\"test\"}"));
+
             Assert.That(responseLog.LogLevel, Is.EqualTo(LogLevel.Information));
             Assert.That(responseLog.Properties["StatusCode"], Is.EqualTo(200));
-            Assert.That(responseLog.Properties["ResponseBody"], Is.EqualTo("{\"value\":42}"));
-            Assert.That(responseLog.Properties["RequestUri"], Is.EqualTo("https://test.com/api/test"));
+            Assert.That(responseLog.Properties.ContainsKey("ResponseBody"), Is.False);
+
+            Assert.That(responseBodyLog.LogLevel, Is.EqualTo(LogLevel.Debug));
+            Assert.That(responseBodyLog.Properties["ResponseBody"], Is.EqualTo("{\"value\":42}"));
+            Assert.That(responseBodyLog.Properties["RequestUri"], Is.EqualTo("https://test.com/api/test"));
+            Assert.That(responseBodyLog.Properties["StatusCode"], Is.EqualTo(200));
+            Assert.That(responseBodyLog.Properties.ContainsKey("ElapsedMilliseconds"), Is.True);
         });
     }
 
@@ -484,15 +495,21 @@ public sealed class LlmHttpClientTests
         Assert.ThrowsAsync<LlmHttpRequestException>(async () =>
             await client.PostAsync<object, JsonElement>("api/test", new { Name = "test" }));
 
-        Assert.That(logger.Entries, Has.Count.EqualTo(2));
+        Assert.That(logger.Entries, Has.Count.EqualTo(4));
 
-        var failureLog = logger.Entries[1];
+        var failureLog = logger.Entries[2];
+        var failureBodyLog = logger.Entries[3];
         Assert.Multiple(() =>
         {
             Assert.That(failureLog.LogLevel, Is.EqualTo(LogLevel.Warning));
             Assert.That(failureLog.Properties["StatusCode"], Is.EqualTo(400));
-            Assert.That(failureLog.Properties["ResponseBody"], Is.EqualTo("{\"error\":\"bad request\"}"));
+            Assert.That(failureLog.Properties.ContainsKey("ResponseBody"), Is.False);
             Assert.That(failureLog.Properties["RequestUri"], Is.EqualTo("https://test.com/api/test"));
+
+            Assert.That(failureBodyLog.LogLevel, Is.EqualTo(LogLevel.Debug));
+            Assert.That(failureBodyLog.Properties["ResponseBody"], Is.EqualTo("{\"error\":\"bad request\"}"));
+            Assert.That(failureBodyLog.Properties["StatusCode"], Is.EqualTo(400));
+            Assert.That(failureBodyLog.Properties.ContainsKey("ElapsedMilliseconds"), Is.True);
         });
     }
 
