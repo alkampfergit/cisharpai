@@ -474,6 +474,8 @@ public sealed class LlmHttpClientTests
             Assert.That(responseBodyLog.LogLevel, Is.EqualTo(LogLevel.Debug));
             Assert.That(responseBodyLog.Properties["ResponseBody"], Is.EqualTo("{\"value\":42}"));
             Assert.That(responseBodyLog.Properties["RequestUri"], Is.EqualTo("https://test.com/api/test"));
+            Assert.That(responseBodyLog.Properties["StatusCode"], Is.EqualTo(200));
+            Assert.That(responseBodyLog.Properties.ContainsKey("ElapsedMilliseconds"), Is.True);
         });
     }
 
@@ -506,6 +508,8 @@ public sealed class LlmHttpClientTests
 
             Assert.That(failureBodyLog.LogLevel, Is.EqualTo(LogLevel.Debug));
             Assert.That(failureBodyLog.Properties["ResponseBody"], Is.EqualTo("{\"error\":\"bad request\"}"));
+            Assert.That(failureBodyLog.Properties["StatusCode"], Is.EqualTo(400));
+            Assert.That(failureBodyLog.Properties.ContainsKey("ElapsedMilliseconds"), Is.True);
         });
     }
 
