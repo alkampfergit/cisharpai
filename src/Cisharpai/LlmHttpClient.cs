@@ -25,20 +25,20 @@ public sealed class LlmHttpClient
         new EventId(1001, nameof(RequestCompleted)),
         "{HttpMethod} request to {RequestUri} completed with status {StatusCode} in {ElapsedMilliseconds} ms");
 
-    private static readonly Action<ILogger, string, string, string, Exception?> ResponseBodyReceived = LoggerMessage.Define<string, string, string>(
+    private static readonly Action<ILogger, string, string, int, double, string, Exception?> ResponseBodyReceived = LoggerMessage.Define<string, string, int, double, string>(
         LogLevel.Debug,
         new EventId(1007, nameof(ResponseBodyReceived)),
-        "Response body for {HttpMethod} {RequestUri}: {ResponseBody}");
+        "Response body for {HttpMethod} {RequestUri} (status {StatusCode}, {ElapsedMilliseconds} ms): {ResponseBody}");
 
     private static readonly Action<ILogger, string, string, int, double, Exception?> RequestFailed = LoggerMessage.Define<string, string, int, double>(
         LogLevel.Warning,
         new EventId(1002, nameof(RequestFailed)),
         "{HttpMethod} request to {RequestUri} failed with status {StatusCode} in {ElapsedMilliseconds} ms");
 
-    private static readonly Action<ILogger, string, string, string, Exception?> FailedResponseBody = LoggerMessage.Define<string, string, string>(
+    private static readonly Action<ILogger, string, string, int, double, string, Exception?> FailedResponseBody = LoggerMessage.Define<string, string, int, double, string>(
         LogLevel.Debug,
         new EventId(1008, nameof(FailedResponseBody)),
-        "Error response body for {HttpMethod} {RequestUri}: {ResponseBody}");
+        "Error response body for {HttpMethod} {RequestUri} (status {StatusCode}, {ElapsedMilliseconds} ms): {ResponseBody}");
 
     private static readonly Action<ILogger, string, string, int, double, Exception?> StreamStarted = LoggerMessage.Define<string, string, int, double>(
         LogLevel.Information,
@@ -110,14 +110,17 @@ public sealed class LlmHttpClient
                     cancellationToken)
                 .ConfigureAwait(false);
 
+            var statusCode = (int)response.StatusCode;
+            var elapsed = stopwatch.Elapsed.TotalMilliseconds;
+
             RequestCompleted(
                 _logger,
                 HttpMethod.Post.Method,
                 requestUri,
-                (int)response.StatusCode,
-                stopwatch.Elapsed.TotalMilliseconds,
+                statusCode,
+                elapsed,
                 null);
-            ResponseBodyReceived(_logger, HttpMethod.Post.Method, requestUri, responseBody, null);
+            ResponseBodyReceived(_logger, HttpMethod.Post.Method, requestUri, statusCode, elapsed, responseBody, null);
 
             var result = JsonSerializer.Deserialize<TResponse>(responseBody, _serializerOptions);
 
@@ -169,14 +172,17 @@ public sealed class LlmHttpClient
                     cancellationToken)
                 .ConfigureAwait(false);
 
+            var statusCode = (int)response.StatusCode;
+            var elapsed = stopwatch.Elapsed.TotalMilliseconds;
+
             RequestCompleted(
                 _logger,
                 HttpMethod.Post.Method,
                 requestUri,
-                (int)response.StatusCode,
-                stopwatch.Elapsed.TotalMilliseconds,
+                statusCode,
+                elapsed,
                 null);
-            ResponseBodyReceived(_logger, HttpMethod.Post.Method, requestUri, rawResponseJson, null);
+            ResponseBodyReceived(_logger, HttpMethod.Post.Method, requestUri, statusCode, elapsed, rawResponseJson, null);
 
             var result = JsonSerializer.Deserialize<TResponse>(rawResponseJson, _serializerOptions);
 
@@ -334,16 +340,19 @@ public sealed class LlmHttpClient
         if (response.IsSuccessStatusCode)
             return responseBody;
 
-        activity?.SetStatus(ActivityStatusCode.Error, $"HTTP {(int)response.StatusCode}");
+        var statusCode = (int)response.StatusCode;
+        var elapsed = stopwatch.Elapsed.TotalMilliseconds;
+
+        activity?.SetStatus(ActivityStatusCode.Error, $"HTTP {statusCode}");
 
         RequestFailed(
             _logger,
             httpMethod,
             requestUri,
-            (int)response.StatusCode,
-            stopwatch.Elapsed.TotalMilliseconds,
+            statusCode,
+            elapsed,
             null);
-        FailedResponseBody(_logger, httpMethod, requestUri, responseBody, null);
+        FailedResponseBody(_logger, httpMethod, requestUri, statusCode, elapsed, responseBody, null);
 
         throw new LlmHttpRequestException(response.StatusCode, responseBody);
     }
