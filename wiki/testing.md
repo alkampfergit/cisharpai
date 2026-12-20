@@ -410,6 +410,24 @@ fake.DefaultStreamingResponse = FakeResponses.RagStreamingChunks("The ", "answer
 await foreach (var chunk in fake.AskStreamingAsync("test")) { /* ... */ }
 ```
 
+## FakeChunkEnricher
+
+`FakeChunkEnricher` fakes `IChunkEnricher` (the contextual-retrieval stage between chunking and embedding). By default it passes chunks through unchanged. Set `SummaryFactory` to attach a deterministic `ContextSummary`. It captures every `EnrichmentContext` and chunk it receives.
+
+```csharp
+var enricher = new FakeChunkEnricher
+{
+    SummaryFactory = (context, chunk) => $"Chunk {chunk.Index} of {context.DocumentId}"
+};
+var pipeline = new RagIngestionPipeline(chunker, processor, enricher);
+
+// ... ingest ...
+Assert.That(enricher.ReceivedContexts[0].DocumentId, Is.EqualTo("doc-1"));
+Assert.That(enricher.CallCount, Is.EqualTo(1)); // one call per document
+```
+
+To test `ContextualChunkEnricher` itself, queue one chat response per chunk on `FakeChatCompletionClient`. Use `FakeChatFeatures.PromptCaching` together with `ReceivedPromptCachingRequests` to verify `CacheSystemMessage`.
+
 ## FakeQueryTransformer
 
 `FakeQueryTransformer` fakes `IQueryTransformer` for testing code that uses query transformation.

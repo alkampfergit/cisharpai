@@ -1,6 +1,6 @@
 # Cisharpai.Rag
 
-Provider-independent RAG ingestion foundations for .NET 8 and .NET 10: fixed-size text chunking, bulk float embeddings with token-aware batching, bounded concurrency and retry, and a composable document pipeline using `IEmbeddingClient`.
+Provider-independent RAG ingestion foundations for .NET 8 and .NET 10: fixed-size text chunking, bulk float embeddings with token-aware batching, bounded concurrency and retry, optional contextual retrieval (model-generated chunk summaries via `ContextualChunkEnricher`), and a composable document pipeline using `IEmbeddingClient`.
 
 ```csharp
 using Cisharpai.Rag;

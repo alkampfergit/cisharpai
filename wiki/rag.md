@@ -307,6 +307,7 @@ The factory runs in the scope resolving the processor. Choose Azure OpenAI, Azur
 | `Embedding.Dimensions` | `null` | Optional positive requested vector length; provider must support it |
 | `Embedding.IncludeRawResponse` | `false` | Request raw payload capture through the provider |
 | `Embedding.ExtraParameters` | `null` | Optional `JsonElement` deep-merged into provider requests |
+| `Embedding.EmbeddingTextComposer` | `ChunkEmbeddingText.Default` | Builds the embedded string per chunk (also used for token estimation); prepends `Enrichments.ContextSummary` when present. See [Contextual retrieval](#contextual-retrieval-chunk-enrichment) |
 
 Lowering `ChunkSize` below the default overlap requires lowering `Overlap` as well. Token budget batching uses the `TokenEstimator` function — the default `s.Length / 4` is a deliberately conservative character-based heuristic. For real counts, use `counter.ToTokenEstimator()` on a `TiktokenCounter` instance (see [Token counting](#token-counting)).
 
@@ -629,6 +630,141 @@ Include `""` as the final entry to guarantee max-size compliance.
 | `TokenCounter` | `null` | Token counter for token-based sizing; `null` = character mode |
 | `TokenSlicerFromStart` | `null` | `(text, maxTokens) → charIndex` for hard cuts; required in token mode |
 | `TokenSlicerFromEnd` | `null` | `(text, maxTokens) → charIndex` for overlap; **required** in token mode when `ChunkOverlap > 0` (the default) |
+
+## Contextual retrieval (chunk enrichment)
+
+Chunks embedded on their own lose document-level context. For example, "Revenue grew 3%" doesn't say which company or which quarter. Contextual retrieval asks a chat model to write a short summary that places each chunk within its document. That summary is embedded together with the chunk.
+
+The enrichment step runs between chunking and embedding, one document at a time:
+
+```
+RagDocument → ITextChunker → IChunkEnricher (optional) → IBulkEmbeddingProcessor
+```
+
+The original text and the generated text stay separate:
+
+- `TextChunk.Text` is always the **original** chunk text. Enrichers never modify it.
+- Model-generated content goes in `TextChunk.Enrichments` (`ChunkEnrichments`). Today that is `ContextSummary`. Later enrichment kinds such as generated questions will be new properties on the same record.
+- What gets embedded is decided by `BulkEmbeddingOptions.EmbeddingTextComposer` (see [Controlling what gets embedded](#controlling-what-gets-embedded)).
+
+### DI registration
+
+```csharp
+services.AddCisharpaiRag(sp => sp.GetRequiredService<IEmbeddingClient>(), options =>
+{
+    options.Chunking.ChunkSize = 512;
+    options.Embedding.MaxConcurrency = 4;
+});
+
+// Uses the container's IChatCompletionClient; the ingestion pipeline picks it up automatically.
+services.AddContextualEnrichment();
+
+// Or a dedicated (e.g. keyed, cheaper) chat client with custom options:
+services.AddContextualEnrichment(
+    sp => sp.GetRequiredKeyedService<IChatCompletionClient>("enrichment-model"),
+    options =>
+    {
+        options.MaxParallelEnrichments = 3;
+        options.MinChunkLength = 100;          // don't enrich very short chunks
+        options.SkipSingleChunkDocuments = true; // default: the chunk already is the whole document
+    });
+```
+
+`AddContextualEnrichment` registers `IChunkEnricher` as scoped and validates the options immediately. You can call it before or after `AddCisharpaiRag`.
+
+### Manual wiring
+
+```csharp
+var enricher = new ContextualChunkEnricher(chatClient, new ContextualEnrichmentOptions { MaxParallelEnrichments = 2 });
+var pipeline = new RagIngestionPipeline(chunker, embeddingProcessor, enricher);
+
+await foreach (var batch in pipeline.IngestAsync(documents, progress))
+{
+    foreach (var item in batch.Items)
+    {
+        var original = item.Chunk.Text;                          // store for display / context packing
+        var summary = item.Chunk.Enrichments?.ContextSummary;    // store alongside, if useful
+        // store item.Vector ...
+    }
+}
+```
+
+You can also call the enricher on its own: `enricher.EnrichAsync(new EnrichmentContext(docId, contextText), chunks)`. `EnrichmentContext.ContextText` can hold the full document or a window around the chunks, which helps with very long documents.
+
+### Prompt segments and prompt caching
+
+The prompt has two segments, and each has its own template:
+
+| Segment | Template | Placeholder | Same for every chunk? |
+|---|---|---|---|
+| system | `ContextPromptTemplate` | `{context}` only | ✅ cached |
+| user | `ChunkPromptTemplate` | `{chunk}` only | ❌ changes per call |
+
+Validation rejects a template that is missing its own placeholder or that contains the other segment's placeholder. This means chunk-specific text can never end up in the cached prefix.
+
+```csharp
+services.AddContextualEnrichment(options =>
+{
+    options.ContextPromptTemplate =
+        "You are analyzing a legal contract. The full document follows:\n\n<document>\n{context}\n</document>";
+    options.ChunkPromptTemplate =
+        "<clause>\n{chunk}\n</clause>\n\nIn 1-2 sentences, describe this clause's role in the contract.";
+});
+```
+
+- **Anthropic**: when the client exposes `IPromptCachingFeature` and `UsePromptCaching` is `true` (the default), every call goes through `GetChatCompletionWithCachingAsync` with `CacheSystemMessage = true`. The first chunk writes the cache and the following chunks of the same document read from it. Prefixes shorter than the model's minimum cacheable length are not cached. They still work, at full price.
+- **OpenAI / Azure OpenAI**: these providers cache automatically when the prefix is identical and at least about 1024 tokens long. Because the system segment is byte-identical for every chunk of a document, no special call is needed.
+- **Parallelism**: with `MaxParallelEnrichments > 1`, the first eligible chunk of each document is sent alone to warm the cache. The remaining chunks then run in parallel. Output order always matches input order.
+
+### Controlling what gets embedded
+
+`BulkEmbeddingOptions.EmbeddingTextComposer` (`Func<TextChunk, string>`) builds the string that is sent to the embedding model. The same string is used for token-budget estimation.
+
+| Composer | Result |
+|---|---|
+| `ChunkEmbeddingText.Default` (default) | `ContextSummary + "\n\n" + Text` when a summary exists, otherwise `Text` |
+| `ChunkEmbeddingText.TextOnly` | `Text`, with enrichments ignored |
+| custom | anything, e.g. `c => $"{c.Enrichments?.ContextSummary}\n{c.Text}"` |
+
+```csharp
+services.AddCisharpaiRag(options =>
+    options.Embedding.EmbeddingTextComposer = ChunkEmbeddingText.TextOnly);
+```
+
+Chunks that have not been enriched embed exactly as they did before this feature.
+
+### Failure handling
+
+By default (`ThrowOnFailure = false`), a failed or empty model response leaves the chunk unenriched (`Enrichments` is `null`) and ingestion continues. Set `ThrowOnFailure = true` to throw an `InvalidOperationException` that carries the provider error instead. Cancellation and transport exceptions always propagate.
+
+### Options reference
+
+| Option | Default | Meaning |
+|---|---|---|
+| `ContextPromptTemplate` | Anthropic-style document prompt | System segment; must contain `{context}` and must not contain `{chunk}` |
+| `ChunkPromptTemplate` | Anthropic-style "situate this chunk" prompt | User segment; must contain `{chunk}` and must not contain `{context}` |
+| `MaxParallelEnrichments` | `1` | Concurrent calls per document; 1–32 |
+| `MinChunkLength` | `0` | Chunks shorter than this (in characters) are not enriched |
+| `SkipSingleChunkDocuments` | `true` | Documents with a single chunk are not enriched |
+| `UsePromptCaching` | `true` | Use `IPromptCachingFeature` when the client has it |
+| `ThrowOnFailure` | `false` | Throw instead of leaving the chunk unenriched |
+| `Model` | `null` | Model override; the client default is used when null |
+| `Temperature` | `0` | Sampling temperature |
+| `MaxTokens` | `200` | Maximum tokens per summary; positive when set |
+
+### Testing
+
+Use `FakeChatCompletionClient` to queue one response per chunk, or `FakeChunkEnricher` to test pipeline code without any model:
+
+```csharp
+var fakeChat = new FakeChatCompletionClient(FakeChatFeatures.None);
+fakeChat.EnqueueResponse(FakeResponses.Chat("Introduces the data retention policy."));
+fakeChat.EnqueueResponse(FakeResponses.Chat("Lists exceptions to data retention."));
+var enricher = new ContextualChunkEnricher(fakeChat);
+
+var enricherFake = new FakeChunkEnricher { SummaryFactory = (ctx, chunk) => $"from {ctx.DocumentId}" };
+var pipeline = new RagIngestionPipeline(chunker, processor, enricherFake);
+```
 
 ## Retrieval
 
