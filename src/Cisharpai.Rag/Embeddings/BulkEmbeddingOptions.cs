@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Cisharpai.Models;
+using Cisharpai.Rag.Models;
 
 namespace Cisharpai.Rag.Embeddings;
 
@@ -26,6 +27,12 @@ public sealed class BulkEmbeddingOptions
     public int? Dimensions { get; set; }
     public bool IncludeRawResponse { get; set; }
     public JsonElement? ExtraParameters { get; set; }
+
+    /// <summary>
+    /// Builds the text sent to the embedding model for each chunk (also used for token estimation).
+    /// Defaults to <see cref="ChunkEmbeddingText.Default"/>, which prepends a contextual summary when present.
+    /// </summary>
+    public Func<TextChunk, string> EmbeddingTextComposer { get; set; } = ChunkEmbeddingText.Default;
 
     /// <summary>Effective reordering window: <see cref="MaxPendingBatches"/> when set, otherwise <c>MaxConcurrency * 2</c>.</summary>
     internal int EffectiveMaxPendingBatches => MaxPendingBatches ?? MaxConcurrency * 2;
@@ -57,6 +64,7 @@ public sealed class BulkEmbeddingOptions
     {
         ValidateBatching(MaxBatchItems, Dimensions, InputType, MaxBatchTokens, TokenEstimator);
         ValidateConcurrency(MaxConcurrency, MaxPendingBatches, MaxRetries, RetryBaseDelay);
+        ArgumentNullException.ThrowIfNull(EmbeddingTextComposer);
 
         return new BulkEmbeddingOptions
         {
@@ -72,7 +80,8 @@ public sealed class BulkEmbeddingOptions
             InputType = InputType,
             Dimensions = Dimensions,
             IncludeRawResponse = IncludeRawResponse,
-            ExtraParameters = ExtraParameters?.Clone()
+            ExtraParameters = ExtraParameters?.Clone(),
+            EmbeddingTextComposer = EmbeddingTextComposer
         };
     }
 

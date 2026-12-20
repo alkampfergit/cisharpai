@@ -227,7 +227,7 @@ public sealed class BulkEmbeddingProcessor : IBulkEmbeddingProcessor
         CancellationToken cancellationToken)
     {
         var request = new EmbeddingRequest(
-            batch.Select(chunk => chunk.Text).ToArray(),
+            batch.Select(ComposeEmbeddingText).ToArray(),
             Model: _options.Model,
             InputType: _options.InputType,
             Dimensions: _options.Dimensions,
@@ -338,7 +338,7 @@ public sealed class BulkEmbeddingProcessor : IBulkEmbeddingProcessor
         {
             batch.Add(carryover);
             if (_options is { MaxBatchTokens: not null, TokenEstimator: not null })
-                runningTokens += _options.TokenEstimator(carryover.Text);
+                runningTokens += _options.TokenEstimator(ComposeEmbeddingText(carryover));
         }
 
         while (batch.Count < _options.MaxBatchItems)
@@ -351,14 +351,14 @@ public sealed class BulkEmbeddingProcessor : IBulkEmbeddingProcessor
 
             if (_options is { MaxBatchTokens: not null, TokenEstimator: not null } && batch.Count > 0)
             {
-                var tokens = _options.TokenEstimator(enumerator.Current.Text);
+                var tokens = _options.TokenEstimator(ComposeEmbeddingText(enumerator.Current));
                 if (runningTokens + tokens > _options.MaxBatchTokens.Value)
                     return (batch, enumerator.Current);
                 runningTokens += tokens;
             }
             else if (_options is { MaxBatchTokens: not null, TokenEstimator: not null })
             {
-                runningTokens += _options.TokenEstimator(enumerator.Current.Text);
+                runningTokens += _options.TokenEstimator(ComposeEmbeddingText(enumerator.Current));
             }
 
             batch.Add(enumerator.Current);
@@ -366,6 +366,11 @@ public sealed class BulkEmbeddingProcessor : IBulkEmbeddingProcessor
 
         return (batch, null);
     }
+
+    private string ComposeEmbeddingText(TextChunk chunk) =>
+        _options.EmbeddingTextComposer(chunk)
+        ?? throw new InvalidOperationException(
+            $"{nameof(BulkEmbeddingOptions.EmbeddingTextComposer)} returned null for chunk {chunk.Index} of document '{chunk.DocumentId}'.");
 
     private static void ValidateChunk(TextChunk chunk)
     {
