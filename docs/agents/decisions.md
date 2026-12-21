@@ -1,15 +1,15 @@
 # Agent design decisions
 
-[Overview](README.md) · [Draft child issues](backlog.md)
+[Overview](README.md) · [Delivery backlog](backlog.md) · [Discussion notes](discussion.md)
 
-The original ADR numbers are retained so the conversation remains searchable. **Agreed** records a direction. **Proposed** marks details still open to review. **Deferred** keeps a separate work item without committing to a release. Exact public signatures and third-party packages are still open.
+The original identifiers trace the design discussion. **Agreed** entries define the frozen architecture. **Proposed** entries preserve implementation options discussed before the freeze. They do not add release requirements. **Deferred** entries belong to follow-up work. The names used in examples may change during implementation.
 
 ## Conversation and execution
 
 | ADR | Status | Decision |
 |---|---|---|
 | ADR-001 | Agreed | Keep agent instances stateless. Isolate mutable state by conversation and run. |
-| ADR-002 | Agreed | Provide an interface to persist and load conversations. Event streams replace the initial snapshot-only sketch. |
+| ADR-002 | Agreed | Provide an optional interface for loading and saving conversations. See ADR-066 through ADR-072 for the final persistence boundary. |
 | ADR-003 | Agreed | Support unattended and conversational execution using the same agent. |
 | ADR-004 | Agreed | Let an agent request missing information when the conversation permits it. |
 | ADR-005 | Proposed | Carry interaction capabilities on the execution context. |
@@ -85,11 +85,38 @@ The original ADR numbers are retained so the conversation remains searchable. **
 | ADR-060 | Agreed | Resolve instructions once per run by default. |
 | ADR-061 | Agreed | Support code-first and serializable configuration-first agent definitions from the start. Both share the same runtime and resolve registered components. |
 
-## Open decisions
+## Sequential execution, usage and results
 
-1. **First implementation scope.** Which draft issues belong in the first release? Should the NStore adapter follow a working in-memory implementation?
-2. **Recovery and concurrency.** Can a conversation have more than one active run? How should a new message be handled while a question or approval is pending? Define append conflicts, operation ownership and reconciliation after an uncertain outcome.
-3. **Definition changes.** Which version of the definition, instructions, command schema and tool implementation should a resumed run use? What evidence can be retained safely?
-4. **Provider compatibility.** Choose schema generation and validation libraries for both target frameworks. Define strict enforcement, explicit fallback options, refusal handling and supported polymorphism.
-5. **Application contracts.** Decide on typed final results, partial answers, interaction transport, middleware, token and cost accounting, telemetry and diagnostic retention.
-6. **Later extensions.** Revisit branching, composition of SGR workflows, action-specific assessments, MCP, agentic retrieval and multi-agent orchestration after the core is testable.
+| ADR | Status | Decision |
+|---|---|---|
+| ADR-062 | Agreed | Allow one active run and one operation at a time per conversation. Execute multiple tool calls sequentially in provider order. Independent conversations can run concurrently in the host. |
+| ADR-063 | Agreed | Use dedicated extension points and observers. Exclude generic middleware, interceptors and execution pipelines. |
+| ADR-064 | Agreed | Record usage for every model invocation, including corrections. Aggregate by run and conversation. Check iteration, token and time limits. The host owns monetary accounting. |
+| ADR-065 | Agreed | Accept text, generic CLR results, runtime CLR types and explicit schemas. Embed the result in the completion action. A run override takes precedence over the definition. |
+
+## Persistence ownership
+
+| ADR | Status | Decision |
+|---|---|---|
+| ADR-066 | Agreed | Keep the conversation aggregate independent of repositories, database drivers and serializers. |
+| ADR-067 | Agreed | Produce ordinary .NET event objects. Applications can use concrete, polymorphic or generic event types. |
+| ADR-068 | Agreed | Delegate serialization, type mapping and handling of historical event versions to the consuming application or its chosen persistence technology. |
+| ADR-069 | Agreed | Expose replay and pending uncommitted events. Accept changes only after the save succeeds. Replaying a historical event must never mark it as new. |
+| ADR-070 | Agreed | Supply tested, reusable NStore and MongoDB reference implementations in integration tests. |
+| ADR-071 | Agreed | Keep persistence packages and storage driver dependencies out of the initial production distribution. |
+| ADR-072 | Agreed | Retain an optional load/save interface, `IConversationRepository`, and an in-memory implementation. Support application-controlled and framework-managed save boundaries. |
+
+## Diagnostics, testing and authorization
+
+| ADR | Status | Decision |
+|---|---|---|
+| ADR-073 | Agreed | Use `ILogger`, `ActivitySource` and lightweight observers. Distinguish durable events from transient notifications. Isolate observer failures and disable sensitive diagnostic payloads by default. No mandatory OpenTelemetry SDK. |
+| ADR-074 | Agreed | Publish `Cisharpai.Agents.Testing` separately. Reuse existing fakes for deterministic decision tests, scripted execution and historical replay without credentials. |
+| ADR-075 | Agreed | Before every agent model invocation, including each retry and correction, let application policy authorize the user and usage. Supply caller context and current consumption. Record a denial with its reason and stop before sending. Keep pricing, credits and reservations in the host. |
+
+## How to apply the freeze
+
+- ADR-062 settles execution order. Transport details for handling a pending question remain separate from the single-run invariant.
+- ADR-066 through ADR-072 replace the earlier mandatory event-store sketch. The application can use the aggregate directly. The optional repository sits outside it.
+- ADR-075 complements ADR-064. Aggregated usage informs a decision. A policy can prevent the next call. Observers cannot authorize work.
+- The [backlog](backlog.md) groups the work by outcome. The [discussion notes](discussion.md) preserve examples, trade-offs and implementation questions without expanding the scope.
