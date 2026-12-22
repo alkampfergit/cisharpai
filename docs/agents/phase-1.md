@@ -2,24 +2,84 @@
 
 [Architecture](README.md) · [Decisions](decisions.md#schema-guided-decisions-and-structured-output) · [Phase roadmap](backlog.md)
 
-**Refined proposal for review.** Expand AG-06 and AG-07 into ten children for this epic. All identifiers below are planning IDs. Open only this phase when publishing issues. Review the working package before refining Phase 2.
+**Deliverable** — A standalone `Cisharpai.StructuredOutput` package for .NET 8 and .NET 10. An application can turn a message into a validated C# record using its existing chat client. No agent runtime, provider SDK or third-party schema library is required by the package.
 
-## What a caller should be able to do
+## What developers gain
 
-An application supplies an existing `IChatCompletionClient` and a CLR result type. It receives a validated value or a failure it can inspect, with provider diagnostics and usage preserved. The standalone convenience API may correct invalid output. A future agent can authorize and record each attempt separately. Installing `Cisharpai.StructuredOutput` requires neither Agents nor a specific provider package.
+Today, [structured output](../../wiki/json-output.md) accepts a JSON Schema string supplied by the caller and returns the model response as text. For an order import, each application must keep its schema in sync with its C# types, check the response and decide what to do when a field is invalid.
+
+After this epic, the application defines its result once. The package handles the work between the model and the type.
+
+| Application need | Phase 1 behavior |
+|---|---|
+| Add a field to an order | Generate the schema from the updated record using the same serialization settings used to read the response. |
+| Keep malformed data out of business logic | Check the response against the original contract before returning a value. Report which field failed and why. |
+| Change models or deployments | Use the same typed call with an explicit enforcement policy. A strict request fails before dispatch if support cannot be established. |
+| Control extra model calls | Make one attempt by default. Opt into bounded correction and inspect the response and reported usage for each attempt. |
+| Work with types discovered at runtime | Supply a CLR `Type` or a supported explicit schema. An untyped schema returns a validated `JsonElement`. |
+
+## Extract a purchase order from a message
+
+This is the proposed consumer API and an acceptance example for the epic. The host already has an [IChatCompletionClient](../../src/Cisharpai/IChatCompletionClient.cs) with a model configured. Here the caller explicitly selects JSON mode, so a client with JSON mode can use local schema checks even when strict schema enforcement is unavailable.
 
 ```csharp
-public sealed record OrderSummary(string OrderNumber, string? Region);
+using Cisharpai;
+using Cisharpai.Models;
+using Cisharpai.StructuredOutput;
 
-// Proposed shape. Each line illustrates a separate way to make the request.
-var attempt = await client.TryGetStructuredOutputAsync<OrderSummary>(request, cancellationToken);
-var result = await client.GetStructuredOutputAsync<OrderSummary>(
-    request, new StructuredOutputOptions { MaxCorrectionAttempts = 1 }, cancellationToken);
+public sealed record OrderLine(string Sku, int Quantity);
+public sealed record PurchaseOrder(string OrderNumber, OrderLine[] Lines);
+
+public static class OrderImport
+{
+    public static async Task PrintAsync(
+        IChatCompletionClient client, string email, CancellationToken ct)
+    {
+        var request = new ChatCompletionRequest(Messages:
+        [
+            new LlmMessage(LlmRole.System, "Extract the purchase order as JSON."),
+            new LlmMessage(LlmRole.User, email)
+        ]);
+
+        var result = await client.GetStructuredOutputAsync<PurchaseOrder>(
+            request,
+            new StructuredOutputOptions
+            {
+                Enforcement = SchemaEnforcement.JsonMode,
+                MaxCorrectionAttempts = 1
+            },
+            ct);
+
+        if (!result.IsSuccess || result.Value is not { } order)
+        {
+            Console.Error.WriteLine(result.ErrorMessage);
+            return;
+        }
+
+        foreach (var line in order.Lines)
+            Console.WriteLine($"{order.OrderNumber} / {line.Sku} / {line.Quantity}");
+    }
+}
 ```
 
-Keep the same behavior for a runtime `Type`. A caller with only a JSON Schema can request a validated `JsonElement`. A correction limit of one means at most two client calls. A configuration or capability failure can stop before either call.
+For the message “Order PO-42. Please ship three units of SKU A17.” the application should print `PO-42 / A17 / 3`. A deterministic test can script the following responses.
+
+| First model response | Expected behavior |
+|---|---|
+| `{"OrderNumber":"PO-42","Lines":[{"Sku":"A17","Quantity":3}]}` | Return a typed order in one client call. |
+| `{"OrderNumber":"PO-42","Lines":[{"Sku":"A17","Quantity":"three"}]}` | Identify `/Lines/0/Quantity` as an invalid integer. If the second response is valid, return the order and retain both attempts. |
+| The same invalid quantity twice | Stop after two calls. Return a failure with a field-level diagnostic. No order reaches the loop. |
+| Provider refusal | Stop immediately, preserve the refusal and skip correction. |
+
+Validation checks the shape and types. The application still decides whether the SKU exists, quantities are allowed and the extracted details match the source.
+
+For a workflow that must authorize each attempt separately, use `TryGetStructuredOutputAsync<PurchaseOrder>` with the same enforcement mode. It performs at most one client invocation and leaves any correction to the caller. This is the boundary the future agent runtime will use.
+
+**Definition of done** — Compile this example against the packed library on both target frameworks. Exercise the table with the existing fake client and assert values, diagnostic paths and call counts. Include the tested example in the package README and wiki.
 
 ## Development plan
+
+AG-06 and AG-07 expand into ten proposed child issues for this epic. All identifiers are planning IDs. Review the working package before refining Phase 2.
 
 While AG-06a checks packages, another contributor can prepare example payloads for AG-06b. Land AG-06a and AG-06b in order. Then use **four independent branches**. Each branch has a first child and a follow-on. Developers can start their second child as soon as its prerequisites are ready. There is no global barrier between the two columns.
 
@@ -61,15 +121,29 @@ The arrows show **development dependencies**. Tests against stubs let AG-07a and
 
 Keep AG-06c and AG-06d together because discriminator handling changes the exporter. Keep AG-06e and AG-07b together because an unsupported schema must lead to the same decision in both. Keep AG-07a and AG-07c together because they share error classification. No branch should require changes to existing provider request serialization.
 
-## Choices to verify before parallel development
+## Dependency policy and validation scope
 
-| Decision | Proposed starting point | Evidence and check |
-|---|---|---|
-| Serialization and export | `System.Text.Json.Schema.JsonSchemaExporter` from the .NET 10 API. Use a compatible 10.x package for `net8.0`. | [Exporter source](https://github.com/dotnet/runtime/blob/v10.0.0/src/libraries/System.Text.Json/src/System/Text/Json/Schema/JsonSchemaExporter.cs) and [10.0.16 manifest](https://api.nuget.org/v3-flatcontainer/system.text.json/10.0.16/system.text.json.nuspec). Verify target-specific dependencies, especially `System.IO.Pipelines`, and run equivalent consumer examples on both frameworks. |
-| Local validation | Evaluate `JsonSchema.Net` 8.0.5 behind a small validator interface. Use the supported Draft 2020-12 subset, local references only. | [8.0.5 manifest](https://api.nuget.org/v3-flatcontainer/jsonschema.net/8.0.5/jsonschema.net.nuspec) lists MIT and both targets. [9.7.3 manifest](https://api.nuget.org/v3-flatcontainer/jsonschema.net/9.7.3/jsonschema.net.nuspec) requires acceptance of `OSMFEULA.txt`. Review the exact version, maintenance, advisories and resolved dependencies before adoption. |
-| Package isolation | Publish types from the BCL and Cisharpai in the public API. Keep evaluator types internal. | [Central transitive pinning](../../Directory.Packages.props) is enabled. Inspect both dependency graphs and generated NuGet metadata, including JsonPointer.Net, Json.More.Net and Humanizer.Core. Resolve any incompatible pin once in AG-06a. |
+Use **System.Text.Json** for schema export, JSON parsing and CLR binding. Keep the existing core API intact. Add no third-party JSON library or schema validator. The package owns only the extra checks needed for its documented schema subset and provider adaptations.
 
-The manifests establish candidate assets and declared licenses. Restore, compilation, vulnerability checks and consumption from a local NuGet feed are AG-06a tests. If the validator candidate fails review, evaluate a maintained alternative against the same fixtures before choosing the dependency. Keep the existing System.Text.Json serialization contract.
+| Target | Approach |
+|---|---|
+| `net10.0` | Use the framework implementation of [JsonSchemaExporter](https://learn.microsoft.com/en-us/dotnet/api/system.text.json.schema.jsonschemaexporter?view=net-10.0). |
+| `net8.0` | The inbox implementation predates the exporter. Reference a compatible Microsoft `System.Text.Json` 10.x package conditionally in StructuredOutput. Manage its version [centrally](../../Directory.Packages.props). Verify transitive dependencies in a clean app. |
+
+The [Microsoft 10.0.16 package](https://www.nuget.org/packages/System.Text.Json/10.0.16) includes `GetJsonSchemaAsNode` in both target assets. This establishes API availability. AG-06a verifies the actual chosen patch, runtime compatibility and package graph. Avoid adding the reference to core or forcing unrelated projects to take a new dependency.
+
+### Where custom code is needed
+
+Exporting a schema describes the contract. Deserialization alone can accept a missing member or ignore an extra property. AG-06f checks the JSON tree against the canonical schema before binding. [JsonOutputOptions.Validate](../../src/Cisharpai/Models/JsonOutputOptions.cs) continues to cover request options and schema JSON syntax.
+
+| Supported Phase 1 behavior | Implementation boundary |
+|---|---|
+| CLR types, naming, converters and polymorphism metadata | Use the built-in exporter with the serializer contract. Report incompatible contracts explicitly. |
+| Local structural checks | Walk `JsonElement` values for primitive and nullable types, object properties, required fields, extra-property rules, arrays and their items. Distinguish an absent field from a present null. |
+| Choices and nested references | Handle enum, constant discriminators, supported `anyOf` alternatives and local JSON Pointer references. Bound recursion and reject unresolved or external references. |
+| Explicit schemas and custom constraints | Publish the exact supported keyword list. Recognize annotation-only fields separately. Reject unsupported assertions with their schema path before sending a request. Never silently omit a constraint. |
+
+The first release targets the shapes needed by the examples, shared fixtures and declared supported CLR types. Full JSON Schema dialect support is outside Phase 1. If an exporter emits an unexpected assertion, add a focused test and implement the required check or reject that shape explicitly. Local validation must still apply the original contract after provider adaptation.
 
 ## Shared contract for the four branches
 
@@ -88,8 +162,8 @@ The manifests establish candidate assets and declared licenses. Restore, compila
 Create the package and settle dependency compatibility before consumers build against it.
 
 - [ ] Use `$(LibraryTargetFrameworks)`, reference core only among solution libraries, include a package README and register in `Cisharpai.sln`, the unit test project, `architecture-rules.json` and `scripts/build.ps1`. Add central versions in one place. Check compiled architecture coverage as well.
-- [ ] Restore and pack on the repository SDK. From isolated .NET 8 and 10 consumers, export a nested type and evaluate one valid and one invalid payload using the candidates. Record actual versions, license review, audit output and differences. Do not suppress build warnings.
-- [ ] Inspect the packed dependencies for accidental provider, Agents or testing dependencies. Document the selected dependencies before AG-06b.
+- [ ] Restore and pack on the repository SDK. In isolated .NET 8 and 10 consumers, export the purchase order schema with System.Text.Json and deserialize its valid example. Record the chosen patch, dependency graphs, audit output and target differences. Do not suppress build warnings.
+- [ ] Check the packed dependencies for provider, Agents, testing or third-party schema packages. Verify the extra Microsoft reference is limited to the target that needs it.
 
 ### AG-06b · Publish contracts and fixtures
 
@@ -98,14 +172,14 @@ Create the package and settle dependency compatibility before consumers build ag
 Give each developer a stable input and output to build against. Keep the public API small. Internal contracts are sufficient for implementation-only collaborators.
 
 - [ ] Define immutable options, attempt outcomes and validation diagnostics. Specify generator, adapter, validator, enforcement plan and single-attempt boundaries. Agree on schema ownership, serializer option identity, cancellation and error precedence.
-- [ ] Supply the shared fixtures above and a scriptable single-attempt substitute. Each downstream owner can write a passing isolated test without referencing another branch.
+- [ ] Publish the supported keyword table and error paths with the shared fixtures, the order example and a scriptable single-attempt substitute. Each downstream owner can write a passing isolated test without referencing another branch.
 - [ ] Specify the generic, runtime type and explicit-schema entry points and the correction budget. Reserve a single place for the integration owner to connect defaults.
 
 ### AG-06c · Generate CLR schemas
 
 **Depends on** — AG-06b. **Owner** — A.
 
-- [ ] Export the same semantics for generic and runtime types. Exercise nested objects, arrays, enums, naming policies, ignored members and property names on both frameworks.
+- [ ] Use `JsonSchemaExporter.GetJsonSchemaAsNode` for both generic and runtime types. Exercise nested objects, arrays, enums, naming policies, ignored members and property names on both frameworks.
 - [ ] Distinguish presence from nullability. Round-trip a required nullable property and a genuinely optional field. Report unsupported converters or shapes clearly.
 - [ ] Leave caller-owned serializer settings unchanged. Compare schema meaning using fixtures instead of relying on JSON property order.
 
@@ -129,15 +203,15 @@ Give each developer a stable input and output to build against. Keep the public 
 
 **Depends on** — AG-06b. **Owner** — C.
 
-- [ ] Validate the response against the original schema before CLR binding. Distinguish malformed JSON, a bad schema and a schema mismatch. Return instance path and failing keyword without including sensitive payloads by default.
-- [ ] Cover required and nullable fields, enums, additional properties, alternatives and local references. Resolve no external files or network references. Fail clearly for unsupported or unresolved constraints.
+- [ ] Use System.Text.Json and focused local checks to validate the response against the original schema before CLR binding. Distinguish malformed JSON, a bad schema and a schema mismatch. Return instance path and failing keyword without including sensitive payloads by default.
+- [ ] Cover required and nullable fields, enums, additional properties, alternatives and local references. Resolve no external files or network references. Reject unsupported assertions and invalid references at preflight. Test a non-progressing reference cycle and depth limits.
 - [ ] Compare valid and invalid results on both targets. A parseable JSON object that violates the schema must fail.
 
 ### AG-07a · Execute one typed attempt
 
 **Depends on** — AG-06b. **Owner** — D.
 
-- [ ] Use the shared collaborators to support generic, runtime type and explicit schema results. Verify one client call for a valid plan and zero calls on a preflight failure. Keep the original request and messages unchanged.
+- [ ] Use the shared collaborators to support generic, runtime type and explicit schema results. Verify one client call for a valid plan and zero calls for an unsupported schema keyword or other preflight failure. Keep the original request and messages unchanged.
 - [ ] Use scripted responses for success, failure, refusal, incomplete output, invalid JSON, validation failure and CLR binding failure. Retain the source response and diagnostics. Check cancellation before dispatch and after return.
 - [ ] Test with substitute collaborators first. During epic integration repeat with the concrete generator, adapter, enforcement policy and validator.
 
@@ -176,7 +250,7 @@ Give each developer a stable input and output to build against. Keep the public 
 
 For review, default to strict with explicit model capabilities and zero automatic corrections. Weaker modes require caller permission. A provider with schema support but no proven strict guarantee must never be reported as strict.
 
-[JsonOutputOptions.Validate](../../src/Cisharpai/Models/JsonOutputOptions.cs) checks option presence and schema JSON syntax. It does not evaluate a returned value. [IJsonOutputFeature](../../src/Cisharpai/Features/Chat/IJsonOutputFeature.cs) exposes a call but no per-deployment strictness guarantee. Use [existing request examples](../../wiki/json-output.md) and exercise the following differences offline.
+[IJsonOutputFeature](../../src/Cisharpai/Features/Chat/IJsonOutputFeature.cs) exposes a call but no per-deployment strictness guarantee. Use [existing request examples](../../wiki/json-output.md) and exercise the following differences offline.
 
 | Existing client | Integration check |
 |---|---|
@@ -199,5 +273,5 @@ pwsh -NoProfile -File .claude/skills/speckit-local-full/scripts/architecture.ps1
 pwsh -NoProfile -File scripts/build.ps1
 ```
 
-3. Consume the packed library in both target frameworks. Demonstrate a nested typed result, a union, runtime type and raw schema, unsupported strict mode with zero calls, and an invalid response corrected exactly once. Recheck the [project checklist](../../AGENTS.md). Keep live provider tests separate from credential-free acceptance.
+3. Run the [purchase order example](#extract-a-purchase-order-from-a-message) against the packed library in both target frameworks. Demonstrate a union, runtime type and raw schema, unsupported strict mode with zero calls, and an invalid response corrected exactly once. Recheck the [project checklist](../../AGENTS.md). Keep live provider tests separate from credential-free acceptance.
 4. Before refining Phase 2, capture the actual API, dependency versions, provider matrix, any unsupported schema constructs, per-attempt diagnostics and measured call counts. Use those results to revisit the agent executor boundary. Keep subsequent phases at roadmap detail until then.

@@ -10,6 +10,7 @@ This proposal defines the scope of the initial implementation. The examples desc
 |---|---|
 | Understand the commitments and their status | [Architecture decisions](decisions.md) |
 | Start work on structured output | [Phase 1 epic, child issues and parallel development plan](phase-1.md) |
+| See how an application will call the new API | [Extract a purchase order from a message](phase-1.md#extract-a-purchase-order-from-a-message) |
 | See delivery order and follow-up work | [Five-phase roadmap](backlog.md) |
 | Understand why the design changed or how to handle a failure | [Design discussion and worked examples](discussion.md) |
 

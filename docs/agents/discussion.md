@@ -141,7 +141,7 @@ Resolve these details within their owning issues and record the results alongsid
 
 | Area | Question to verify |
 |---|---|
-| AG-06 and AG-07 | Which schema exporter and validator work on both target frameworks? Which schema features are accepted per provider? How are explicit strict requests and refusals handled? |
+| AG-06 and AG-07 | Which schema shapes can the [System.Text.Json implementation](phase-1.md#dependency-policy-and-validation-scope) export and validate consistently on both targets? Which schema features are accepted per provider? How are explicit strict requests and refusals handled? |
 | AG-03 and AG-16 | Can the implementation separate descriptors and invokers cleanly? Which overloads need runtime equivalents? Earlier ideas included discovery providers (AG-03j), contract versions (AG-03k), metadata providers (AG-03m) and semantic versions (AG-03o). |
 | AG-06g–h and AG-08h | Would shared property descriptions or action-specific assessments justify extra schema machinery? These remain options. |
 | AG-14 and AG-15 | How does the host deliver immediate and deferred responses? Specify partial, declined, duplicate and mismatched answers. Typed forms remain optional. |
