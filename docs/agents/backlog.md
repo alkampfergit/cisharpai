@@ -1,19 +1,21 @@
 # Implementation backlog
 
-[Parent epic](README.md) · [Decision log](decisions.md) · [Discussion notes](discussion.md)
+[Architecture overview](README.md) · [Decision log](decisions.md) · [Discussion notes](discussion.md)
 
-Each row in M1–M5 is a proposed GitHub child issue. The AG identifiers are stable planning references. The dependencies give an implementation order. The acceptance column describes a test readers can use to verify the issue. Lettered work items from the earlier draft stay grouped unless a separate row is listed.
+Each phase becomes its own GitHub epic. Refine and publish one phase at a time. Review its working implementation before refining the next phase. The AG identifiers are stable planning references. Later phases list candidate work, dependencies and acceptance examples that can change as earlier phases land.
 
 For every issue, add focused tests with the behavior and follow the [repository checklist](../../AGENTS.md). Use .NET 8 and 10 for libraries and unit tests, and the repository's .NET 10 integration test setup for storage examples. When each package lands, include solution registration, project reference rules, packaging scripts and user documentation. A later testing milestone does not defer unit tests.
 
 ## M1 — Structured output
 
+See the [refined Phase 1 epic](phase-1.md) for ten child issues and the [parallel development plan](phase-1.md#development-plan). AG-06 and AG-07 below summarize the scope. Their lettered children replace these two rows when creating issues.
+
 **Outcome** — A caller can request a typed result without referencing Agents. Decisions [ADR-025 through ADR-031](decisions.md#schema-guided-decisions-and-structured-output) govern both the standalone path and the primitive that Agents will use.
 
-| ID | Child issue | Depends on | Acceptance |
+| ID | Scope | Depends on | Acceptance |
 |---|---|---|---|
 | AG-06 | Create `Cisharpai.StructuredOutput` and implement schema generation and validation | — | Pack independently. Generate and locally validate nested records, enums, collections, nullable members and supported polymorphic alternatives. Report unsupported provider constructs. Reject invalid payloads. |
-| AG-07 | Implement typed single attempts and bounded correction | AG-06 | A valid single-attempt request produces one provider call. The convenience API can correct an invalid response within a configured limit. Distinguish invalid output, refusal and provider failure. Preserve explicit strict enforcement. |
+| AG-07 | Implement typed single attempts and bounded correction | AG-06 | A valid single-attempt request produces one client invocation. The convenience API can correct an invalid response within a configured limit. Distinguish invalid output, refusal and provider failure. Preserve explicit strict enforcement. |
 
 AG-06a–f cover packaging, contracts, CLR generation, polymorphism, provider adaptation and validation. AG-07a–d cover typed calls, enforcement, correction and schema reuse. Select libraries after testing both target frameworks. Provider feature discovery alone cannot establish that a particular model enforces a schema.
 

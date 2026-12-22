@@ -9,7 +9,8 @@ This proposal defines the scope of the initial implementation. The examples desc
 | For readers who need to… | Start here |
 |---|---|
 | Understand the commitments and their status | [Architecture decisions](decisions.md) |
-| Pick up a feature and check its dependencies and acceptance tests | [Five milestones and child issues](backlog.md) |
+| Start work on structured output | [Phase 1 epic, child issues and parallel development plan](phase-1.md) |
+| See delivery order and follow-up work | [Five-phase roadmap](backlog.md) |
 | Understand why the design changed or how to handle a failure | [Design discussion and worked examples](discussion.md) |
 
 ## Three new packages
