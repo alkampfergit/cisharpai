@@ -60,7 +60,7 @@ public class PurchaseOrderSchemaTests
 
         var properties = schemaObj["properties"]?.AsObject();
         Assert.That(properties, Is.Not.Null);
-        Assert.That(properties!.Count, Is.GreaterThanOrEqualTo(5));
+        Assert.That(properties!, Has.Count.GreaterThanOrEqualTo(5));
         Assert.That(properties.ContainsKey("orderId"), Is.True);
         Assert.That(properties.ContainsKey("orderDate"), Is.True);
         Assert.That(properties.ContainsKey("customer"), Is.True);
