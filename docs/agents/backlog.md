@@ -17,7 +17,7 @@ See the [refined Phase 1 epic](phase-1.md) for ten child issues and the [paralle
 | AG-06 | Create `Cisharpai.StructuredOutput` and implement schema generation and validation | — | Pack independently. Generate and locally validate nested records, enums, collections, nullable members and supported polymorphic alternatives. Report unsupported provider constructs. Reject invalid payloads. |
 | AG-07 | Implement typed single attempts and bounded correction | AG-06 | A valid single-attempt request produces one client invocation. The convenience API can correct an invalid response within a configured limit. Distinguish invalid output, refusal and provider failure. Preserve explicit strict enforcement. |
 
-AG-06a–f cover packaging, contracts, CLR generation, polymorphism, provider adaptation and validation. AG-07a–d cover typed calls, enforcement, correction and schema reuse. Use System.Text.Json for schema export and binding, with [focused local validation](phase-1.md#dependency-policy-and-validation-scope) and no third-party schema dependencies. Provider feature discovery alone cannot establish that a particular model enforces a schema.
+AG-06a–f cover packaging, contracts, CLR generation, [choosing an allowed type for the result or a property](phase-1.md#choose-one-of-several-output-classes), provider adaptation and validation. AG-07a–d cover typed calls, enforcement, correction and schema reuse. Use System.Text.Json for schema export and binding, with [focused local validation](phase-1.md#dependency-policy-and-validation-scope) and no third-party schema dependencies. Provider feature discovery alone cannot establish that a particular model enforces a schema.
 
 ## M2 — Agent foundations
 

@@ -16,6 +16,7 @@ After this epic, the application defines its result once. The package handles th
 | Keep malformed data out of business logic | Check the response against the original contract before returning a value. Report which field failed and why. |
 | Change models or deployments | Use the same typed call with an explicit enforcement policy. A strict request fails before dispatch if support cannot be established. |
 | Control extra model calls | Make one attempt by default. Opt into bounded correction and inspect the response and reported usage for each attempt. |
+| Choose one of several allowed classes | Pass a list of CLR types for the whole response or one property. Receive an instance of the selected class. No union declaration or JSON attributes required. |
 | Work with types discovered at runtime | Supply a CLR `Type` or a supported explicit schema. An untyped schema returns a validated `JsonElement`. |
 
 ## Extract a purchase order from a message
@@ -77,6 +78,59 @@ For a workflow that must authorize each attempt separately, use `TryGetStructure
 
 **Definition of done** — Compile this example against the packed library on both target frameworks. Exercise the table with the existing fake client and assert values, diagnostic paths and call counts. Include the tested example in the package README and wiki.
 
+## Choose one of several output classes
+
+A caller can give the model a choice of result types. Register the allowed types for the entire response, or limit the choice to one property while keeping the rest of the response strongly typed. The caller supplies ordinary classes and a list of types. [AG-06d](#ag-06d-choose-one-of-several-allowed-clr-types) owns this feature.
+
+### A list of root types
+
+These records deliberately have identical fields. An application must be able to tell a lookup from a cancellation without guessing from the JSON shape.
+
+```csharp
+public sealed record LookupOrder(string OrderId);
+public sealed record CancelOrder(string OrderId);
+```
+
+Given a request to classify the user's intent, the proposed overload accepts a list that can also come from a runtime registry. It returns one value, never a list of results.
+
+```csharp
+Type[] allowed = [typeof(LookupOrder), typeof(CancelOrder)];
+var result = await client.GetStructuredOutputAsync(
+    request, outputTypes: allowed, cancellationToken: ct);
+
+if (result.IsSuccess)
+{
+    var message = result.Value switch
+    {
+        LookupOrder lookup => $"Look up {lookup.OrderId}",
+        CancelOrder cancel => $"Request cancellation of {cancel.OrderId}",
+        _ => throw new InvalidOperationException("Unexpected output type")
+    };
+    Console.WriteLine(message);
+}
+```
+
+### A list for a property
+
+```csharp
+public sealed record OrderDecision(string Summary, object Action);
+```
+
+```csharp
+var options = new StructuredOutputOptions()
+    .WithAllowedTypes(nameof(OrderDecision.Action), allowed);
+
+var decision = await client.GetStructuredOutputAsync<OrderDecision>(
+    request, options, ct);
+
+if (decision.IsSuccess && decision.Value is { Action: LookupOrder selected })
+    Console.WriteLine($"{decision.Value.Summary} / {selected.OrderId}");
+```
+
+For `object Action`, the classes may be unrelated. If `Action` is declared as a base class or interface, every allowed type must be assignable to it. The same registration applies in both cases. The caller's model, other properties and unrelated requests keep their usual serializer behavior. Returning a command describes an intent. It never authorizes or executes it.
+
+These examples assume a compatible configured model and use proposed names. The dedicated child below defines the contract independently of overload spelling.
+
 ## Development plan
 
 AG-06 and AG-07 expand into ten proposed child issues for this epic. All identifiers are planning IDs. Review the working package before refining Phase 2.
@@ -85,7 +139,7 @@ While AG-06a checks packages, another contributor can prepare example payloads f
 
 | Owner | First child | Follow-on | Exclusive production and test folders |
 |---|---|---|---|
-| A · CLR contracts | AG-06c generation | AG-06d polymorphism | `Generation/`, `Generation/Polymorphism/` |
+| A · CLR contracts | AG-06c generation | AG-06d allowed output types | `Generation/`, `Generation/Polymorphism/` |
 | B · Provider behavior | AG-06e schema adaptation | AG-07b enforcement | `Adaptation/`, `Enforcement/` |
 | C · Local processing | AG-06f validation | AG-07d caching | `Validation/`, `Caching/` |
 | D · Caller experience | AG-07a single attempt | AG-07c correction | `Attempts/`, `Correction/` |
@@ -96,7 +150,7 @@ The folders are relative to `src/Cisharpai.StructuredOutput/` and `src/Cisharpai
 flowchart TD
     A["AG-06a Package and dependency check"] --> B["AG-06b Shared contracts and fixtures"]
     B --> C["AG-06c CLR generation"]
-    C --> D["AG-06d Polymorphism"]
+    C --> D["AG-06d Allowed output types"]
     B --> E["AG-06e Adaptation"]
     E --> F["AG-07b Enforcement"]
     B --> G["AG-06f Validation"]
@@ -119,7 +173,7 @@ The arrows show **development dependencies**. Tests against stubs let AG-07a and
 - **Branch owners** add their own source, NUnit tests and documentation examples in distinct files. Use hand-written fixtures, the existing [fake client](../../src/Cisharpai.Testing/FakeChatCompletionClient.cs) and NSubstitute for mocks. Use separate worktrees to isolate build outputs.
 - **One integration owner** wires concrete defaults, public extension methods and optional DI together. This owner assembles package documentation, wiki navigation, release notes, project overview and any affected expert guide. Coordinate these shared edits in the phase PR. Each feature supplies its test and documentation changes.
 
-Keep AG-06c and AG-06d together because discriminator handling changes the exporter. Keep AG-06e and AG-07b together because an unsupported schema must lead to the same decision in both. Keep AG-07a and AG-07c together because they share error classification. No branch should require changes to existing provider request serialization.
+Keep AG-06c and AG-06d together because exporting the allowed variants builds on the same CLR contracts. Keep AG-06e and AG-07b together because an unsupported schema must lead to the same decision in both. Keep AG-07a and AG-07c together because they share error classification. No branch should require changes to existing provider request serialization.
 
 ## Dependency policy and validation scope
 
@@ -151,7 +205,7 @@ The first release targets the shapes needed by the examples, shared fixtures and
 - **Provider plan.** An enforcement policy selects a request path or returns an unsupported result before I/O. It takes the requested mode, discovered features and explicit model capabilities. The adapter can accept, transform or reject the schema. It never sends a request.
 - **Attempt result.** Preserve `IsSuccess`, `ErrorMessage`, typed value when successful, effective mode, validation errors and the original [chat response](../../src/Cisharpai/Models/ChatCompletionResponse.cs) when present. Distinguish invalid JSON, schema violations, binding failure, unsupported capabilities, refusal, incomplete response and provider error. Preserve reported usage per attempt, model, status and raw payload availability. No new raw capture by default.
 - **Single attempt.** Preflight → one client call → check cancellation, provider outcome and refusal → parse → validate → bind. A terminal outcome takes precedence over parsing the body. The helper introduces no retries, route changes or correction calls. Propagate cancellation. Follow existing API-error conventions.
-- **Fixtures.** Share a hand-authored schema and expected outcomes for a nested order record, a required nullable field, an optional field, a collection, an enum, an explicitly discriminated action union and a local reference. Include valid, malformed, missing, null, wrong-type, unknown-discriminator and extra-property samples. Keep test expectations independent of exporter output.
+- **Fixtures.** Share a hand-authored schema and expected outcomes for a nested order record, a required nullable field, an optional field, a collection, an enum, two unrelated actions with identical fields, a property declared as `object` and a second property declared as a base class and a local reference. Include valid, malformed, missing, null, wrong-type, unknown-choice and extra-property samples. Agree on the internal shape for type choices before splitting the branches. Keep test expectations independent of exporter output.
 
 ## Child issues
 
@@ -183,13 +237,33 @@ Give each developer a stable input and output to build against. Keep the public 
 - [ ] Distinguish presence from nullability. Round-trip a required nullable property and a genuinely optional field. Report unsupported converters or shapes clearly.
 - [ ] Leave caller-owned serializer settings unchanged. Compare schema meaning using fixtures instead of relying on JSON property order.
 
-### AG-06d · Support discriminated unions
+### AG-06d Choose one of several allowed CLR types
 
-**Depends on** — AG-06c. **Owner** — A.
+**Depends on** — AG-06c. **Owner** — A. **Examples** — [Whole response and property selection](#choose-one-of-several-output-classes).
 
-- [ ] Export a nested abstract action with two explicitly registered derived types. Bind both variants to the expected CLR type using the same discriminator rules.
-- [ ] Test missing, unknown, duplicate and out-of-order discriminators. Document behavior consistent with serializer settings. Reject ambiguous mappings.
-- [ ] Exercise recursive references without infinite expansion. Report constructs that a target profile cannot represent to the adapter through the shared contract.
+As an application developer, I want to supply a runtime list of concrete classes and receive exactly one allowed instance, either as the result or inside a containing result. My domain classes need no common base for a root or `object` choice, no discriminator member, no JSON attributes and no special converter of their own.
+
+- [ ] **Whole response.** Exercise both unrelated records from the example through a runtime `Type[]`, including the identical-field case. Return the actual selected CLR instance. Reject empty, duplicate, abstract and open generic choices before calling the client.
+- [ ] **Property.** Exercise a named `object` property and a base-typed property with two assignable subclasses. Bind the selected concrete class, preserve the surrounding fields and honor JSON property names. Fail before dispatch for unknown members or incompatible candidates. Keep the mapping local to the configured member and request.
+- [ ] **Unambiguous binding.** Test missing, unknown, duplicate and reordered selection metadata, a malformed payload, and a mismatch between the selected type and its payload. Never resolve a model-supplied CLR type name, guess by property order or fall back to the first successful deserialization. A correctable response failure follows the normal correction budget.
+
+**One implementation to evaluate.** Build a private mapping from model-facing identifiers to the exact allowed types. Present each choice with enough semantic information to distinguish its purpose. One possible internal representation for a nested choice is shown below. The package generates and consumes the wrapper. The C# examples expose only the selected instances.
+
+```json
+{
+  "summary": "Check the status of order 42",
+  "action": {
+    "value": { "orderId": "42" },
+    "choice": "lookup_order"
+  }
+}
+```
+
+A root choice can use the same wrapper without the surrounding decision. Each alternative can pair a constant choice identifier with the appropriate payload schema. For providers that require an object at the root, put the alternatives under a required property if supported. Preserve the association between each identifier and its payload. If a strict provider cannot represent it, report incompatibility before sending. A configured weaker mode still requires local checks.
+
+**Parallel work.** AG-06b supplies fixed examples for A through D. A owns type mapping and CLR binding, B checks strict provider compatibility in AG-06e, C validates the tagged alternatives in AG-06f, and D tests the overloads in AG-07a. AG-07d must distinguish different allowed lists on the same type and property. Integrate both examples through the fake client on both target frameworks. No new child or dependency on Agents is needed.
+
+**Feasibility evidence.** The [reproducible System.Text.Json experiment](experiments/allowed-types.md) passed 25 checks on each of .NET 8.0.34 (Microsoft package 10.0.16) and .NET 10.0.15 (framework). It exported the individual CLR contracts and used a private choice map plus a property-specific converter to bind identical-shaped records, `object` and base-typed properties. Reading the wrapper as a JSON object allowed the choice to appear last. The experiment did not exercise a live model, the final composed schema or the planned package API. The acceptance tests above still belong to implementation.
 
 ### AG-06e · Adapt a schema to a declared capability profile
 
@@ -273,5 +347,5 @@ pwsh -NoProfile -File .claude/skills/speckit-local-full/scripts/architecture.ps1
 pwsh -NoProfile -File scripts/build.ps1
 ```
 
-3. Run the [purchase order example](#extract-a-purchase-order-from-a-message) against the packed library in both target frameworks. Demonstrate a union, runtime type and raw schema, unsupported strict mode with zero calls, and an invalid response corrected exactly once. Recheck the [project checklist](../../AGENTS.md). Keep live provider tests separate from credential-free acceptance.
+3. Run the [purchase order example](#extract-a-purchase-order-from-a-message) against the packed library in both target frameworks. Exercise [both allowed-type examples](#choose-one-of-several-output-classes), a runtime type and raw schema, unsupported strict mode with zero calls, and an invalid response corrected exactly once. Recheck the [project checklist](../../AGENTS.md). Keep live provider tests separate from credential-free acceptance.
 4. Before refining Phase 2, capture the actual API, dependency versions, provider matrix, any unsupported schema constructs, per-attempt diagnostics and measured call counts. Use those results to revisit the agent executor boundary. Keep subsequent phases at roadmap detail until then.
