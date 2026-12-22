@@ -97,38 +97,59 @@ public sealed class ContextualChunkEnricher : IChunkEnricher
             yield break;
         }
 
-        // Parallel: buffer remaining chunks for indexed access.
-        var buffer = new List<TextChunk> { first };
-        if (second is not null) buffer.Add(second);
-        while (await enumerator.MoveNextAsync().ConfigureAwait(false))
+        // Parallel: process in bounded windows to limit memory usage.
+        // Each window holds at most MaxParallelEnrichments chunks, so early disposal
+        // prevents enriching the rest of the document and memory stays bounded.
+        var cacheWarmed = false;
+        var window = new List<TextChunk> { first };
+        if (second is not null) window.Add(second);
+
+        while (window.Count < _options.MaxParallelEnrichments)
         {
+            if (!await enumerator.MoveNextAsync().ConfigureAwait(false)) break;
             cancellationToken.ThrowIfCancellationRequested();
-            buffer.Add(ValidateChunk(enumerator.Current, context.DocumentId));
+            window.Add(ValidateChunk(enumerator.Current, context.DocumentId));
         }
 
-        var results = buffer.ToArray();
-        var eligible = Enumerable.Range(0, results.Length).Where(i => IsEligible(results[i])).ToList();
-        if (eligible.Count > 0)
+        while (window.Count > 0)
         {
-            // Write the prompt cache with one call before fanning out, so parallel calls hit it.
-            var firstIdx = eligible[0];
-            results[firstIdx] = await EnrichChunkAsync(systemPrompt, results[firstIdx], cancellationToken).ConfigureAwait(false);
+            var results = window.ToArray();
+            var eligible = Enumerable.Range(0, results.Length).Where(i => IsEligible(results[i])).ToList();
 
-            await Parallel.ForEachAsync(
-                eligible.Skip(1),
-                new ParallelOptions
-                {
-                    MaxDegreeOfParallelism = _options.MaxParallelEnrichments,
-                    CancellationToken = cancellationToken
-                },
-                async (i, token) => results[i] = await EnrichChunkAsync(systemPrompt, results[i], token).ConfigureAwait(false))
-                .ConfigureAwait(false);
-        }
+            if (eligible.Count > 0 && !cacheWarmed)
+            {
+                var warmIdx = eligible[0];
+                results[warmIdx] = await EnrichChunkAsync(systemPrompt, results[warmIdx], cancellationToken).ConfigureAwait(false);
+                cacheWarmed = true;
+                eligible.RemoveAt(0);
+            }
 
-        foreach (var chunk in results)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            yield return chunk;
+            if (eligible.Count > 0)
+            {
+                await Parallel.ForEachAsync(
+                    eligible,
+                    new ParallelOptions
+                    {
+                        MaxDegreeOfParallelism = _options.MaxParallelEnrichments,
+                        CancellationToken = cancellationToken
+                    },
+                    async (i, token) => results[i] = await EnrichChunkAsync(systemPrompt, results[i], token).ConfigureAwait(false))
+                    .ConfigureAwait(false);
+            }
+
+            foreach (var chunk in results)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                yield return chunk;
+            }
+
+            window.Clear();
+            while (window.Count < _options.MaxParallelEnrichments)
+            {
+                if (!await enumerator.MoveNextAsync().ConfigureAwait(false)) break;
+                cancellationToken.ThrowIfCancellationRequested();
+                window.Add(ValidateChunk(enumerator.Current, context.DocumentId));
+            }
         }
     }
 
