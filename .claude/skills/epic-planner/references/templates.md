@@ -59,6 +59,8 @@ can run in parallel versus what's genuinely sequential.>
 
 ## Epic (tracking) issue
 
+Use the title pattern `🎯 EPIC — <initiative> Phase <number>: <outcome>` for the parent only. See [#92](https://github.com/alkampfergit/cisharpai/issues/92) for an example.
+
 ```markdown
 Tracking issue for <phase/initiative>. Roadmap: `<path to roadmap doc>`.
 

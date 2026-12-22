@@ -38,6 +38,8 @@ Between "roadmap written" and "issues opened," something may have changed, or yo
 
 ## 6. Create the epic, then the children
 
+Start every tracking issue title with the literal prefix `🎯 EPIC — `. Follow it with the initiative, phase number and outcome, as in [#92](https://github.com/alkampfergit/cisharpai/issues/92). Reserve this prefix for the parent. When updating an existing epic, keep the prefix exactly once. Check the saved title on GitHub.
+
 One tracking issue for the phase (or whichever unit the user wants tracked), referencing the roadmap doc rather than duplicating it. Then one child issue per work item, each with:
 
 - **A stated dependency, if one exists** — "must not start until #N merges," not left implicit. If two items are independent, say that too; it's what lets a later orchestration process run them in parallel safely.

@@ -33,3 +33,7 @@ Tests:
 ```sh
 python3 -m unittest discover -s .agents -p 'test_*.py'
 ```
+
+## Single-issue automation
+
+Run the link command above to expose `azdo-cli-conductor` in Codex. Claude reads the [same instructions](../.claude/skills/azdo-cli-conductor/SKILL.md) directly. The skill is adapted for Cisharpai and keeps the pinned upstream source in its references folder. For example, “Use azdo-cli-conductor to check issue #126 without dispatching it.” For the entire epic use `epic-orchestrator`. The tracking issue follows the `🎯 EPIC — ` convention from `epic-planner`.
