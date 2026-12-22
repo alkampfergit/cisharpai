@@ -76,7 +76,8 @@ public sealed class BulkEmbeddingProcessor : IBulkEmbeddingProcessor
             cancellationToken.ThrowIfCancellationRequested();
             if (batch.Count == 0) yield break;
 
-            var result = await ProcessBatchWithRetryAsync(batch, batchIndex, expectedDimensions, cancellationToken)
+            var composedTexts = ComposeBatchTexts(batch);
+            var result = await ProcessBatchWithRetryAsync(batch, composedTexts, batchIndex, expectedDimensions, cancellationToken)
                 .ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();
 
@@ -174,10 +175,11 @@ public sealed class BulkEmbeddingProcessor : IBulkEmbeddingProcessor
 
                 // Reserve a delivery slot before dispatching, so input is never read arbitrarily far
                 // ahead of what the caller has actually consumed.
+                var composedTexts = ComposeBatchTexts(batch);
                 await window.WaitAsync(cancellationToken).ConfigureAwait(false);
                 await semaphore.WaitAsync(cancellationToken).ConfigureAwait(false);
                 var idx = batchIndex++;
-                tasks.Add(ProcessAndWriteAsync(batch, idx, writer, semaphore, dimensionState, cancellationToken));
+                tasks.Add(ProcessAndWriteAsync(batch, composedTexts, idx, writer, semaphore, dimensionState, cancellationToken));
             }
         }
         catch (Exception ex)
@@ -200,7 +202,7 @@ public sealed class BulkEmbeddingProcessor : IBulkEmbeddingProcessor
     }
 
     private async Task ProcessAndWriteAsync(
-        List<TextChunk> batch, long batchIndex,
+        List<TextChunk> batch, string[] composedTexts, long batchIndex,
         ChannelWriter<EmbeddingBatchResult> writer,
         SemaphoreSlim semaphore,
         DimensionState dimensionState,
@@ -209,7 +211,7 @@ public sealed class BulkEmbeddingProcessor : IBulkEmbeddingProcessor
         try
         {
             var result = await ProcessBatchWithRetryAsync(
-                batch, batchIndex, dimensionState.ExpectedDimensions, cancellationToken).ConfigureAwait(false);
+                batch, composedTexts, batchIndex, dimensionState.ExpectedDimensions, cancellationToken).ConfigureAwait(false);
 
             if (result.IsSuccess && result.Response.Embeddings.Count > 0)
                 dimensionState.TrySetInferred(result.Response.Embeddings[0].Length);
@@ -223,11 +225,11 @@ public sealed class BulkEmbeddingProcessor : IBulkEmbeddingProcessor
     }
 
     private async Task<EmbeddingBatchResult> ProcessBatchWithRetryAsync(
-        List<TextChunk> batch, long batchIndex, int? expectedDimensions,
+        List<TextChunk> batch, string[] composedTexts, long batchIndex, int? expectedDimensions,
         CancellationToken cancellationToken)
     {
         var request = new EmbeddingRequest(
-            batch.Select(ComposeEmbeddingText).ToArray(),
+            composedTexts,
             Model: _options.Model,
             InputType: _options.InputType,
             Dimensions: _options.Dimensions,
@@ -365,6 +367,14 @@ public sealed class BulkEmbeddingProcessor : IBulkEmbeddingProcessor
         }
 
         return (batch, null);
+    }
+
+    private string[] ComposeBatchTexts(List<TextChunk> batch)
+    {
+        var texts = new string[batch.Count];
+        for (var i = 0; i < batch.Count; i++)
+            texts[i] = ComposeEmbeddingText(batch[i]);
+        return texts;
     }
 
     private string ComposeEmbeddingText(TextChunk chunk) =>

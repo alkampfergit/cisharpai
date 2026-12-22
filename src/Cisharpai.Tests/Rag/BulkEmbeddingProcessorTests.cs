@@ -609,6 +609,22 @@ public class BulkEmbeddingProcessorTests
         Assert.That(results[2].IsSuccess, Is.True);
     }
 
+    [Test, CancelAfter(5000)]
+    public void Concurrency_NullComposerThrowsInsteadOfHanging()
+    {
+        var processor = new BulkEmbeddingProcessor(
+            Client(_ => Response([1])),
+            new()
+            {
+                MaxBatchItems = 1,
+                MaxConcurrency = 2,
+                EmbeddingTextComposer = _ => null!
+            });
+
+        Assert.ThrowsAsync<InvalidOperationException>(
+            () => Collect(processor.EmbedAsync(Enumerable.Range(0, 5).Select(Chunk))));
+    }
+
     // --- Options validation ---
 
     [Test]

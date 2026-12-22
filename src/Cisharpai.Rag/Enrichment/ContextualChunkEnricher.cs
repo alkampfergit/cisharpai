@@ -54,17 +54,21 @@ public sealed class ContextualChunkEnricher : IChunkEnricher
         IAsyncEnumerable<TextChunk> chunks,
         [EnumeratorCancellation] CancellationToken cancellationToken)
     {
-        var buffer = new List<TextChunk>();
-        await foreach (var chunk in chunks.WithCancellation(cancellationToken).ConfigureAwait(false))
-        {
-            buffer.Add(chunk ?? throw new InvalidOperationException(
-                $"The chunk sequence for document '{context.DocumentId}' contained a null chunk."));
-        }
+        await using var enumerator = chunks.GetAsyncEnumerator(cancellationToken);
 
-        if (_options.SkipSingleChunkDocuments && buffer.Count <= 1)
+        cancellationToken.ThrowIfCancellationRequested();
+        if (!await enumerator.MoveNextAsync().ConfigureAwait(false))
+            yield break;
+        var first = ValidateChunk(enumerator.Current, context.DocumentId);
+
+        cancellationToken.ThrowIfCancellationRequested();
+        var hasSecond = await enumerator.MoveNextAsync().ConfigureAwait(false);
+        var second = hasSecond ? ValidateChunk(enumerator.Current, context.DocumentId) : null;
+
+        cancellationToken.ThrowIfCancellationRequested();
+        if (_options.SkipSingleChunkDocuments && !hasSecond)
         {
-            foreach (var chunk in buffer)
-                yield return chunk;
+            yield return first;
             yield break;
         }
 
@@ -73,14 +77,39 @@ public sealed class ContextualChunkEnricher : IChunkEnricher
 
         if (_options.MaxParallelEnrichments <= 1)
         {
-            foreach (var chunk in buffer)
+            // Sequential: stream chunks without buffering the full document.
+            cancellationToken.ThrowIfCancellationRequested();
+            yield return IsEligible(first)
+                ? await EnrichChunkAsync(systemPrompt, first, cancellationToken).ConfigureAwait(false)
+                : first;
+
+            if (second is not null)
             {
                 cancellationToken.ThrowIfCancellationRequested();
+                yield return IsEligible(second)
+                    ? await EnrichChunkAsync(systemPrompt, second, cancellationToken).ConfigureAwait(false)
+                    : second;
+            }
+
+            while (await enumerator.MoveNextAsync().ConfigureAwait(false))
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                var chunk = ValidateChunk(enumerator.Current, context.DocumentId);
                 yield return IsEligible(chunk)
                     ? await EnrichChunkAsync(systemPrompt, chunk, cancellationToken).ConfigureAwait(false)
                     : chunk;
             }
+
             yield break;
+        }
+
+        // Parallel: buffer remaining chunks for indexed access.
+        var buffer = new List<TextChunk> { first };
+        if (second is not null) buffer.Add(second);
+        while (await enumerator.MoveNextAsync().ConfigureAwait(false))
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            buffer.Add(ValidateChunk(enumerator.Current, context.DocumentId));
         }
 
         var results = buffer.ToArray();
@@ -88,8 +117,8 @@ public sealed class ContextualChunkEnricher : IChunkEnricher
         if (eligible.Count > 0)
         {
             // Write the prompt cache with one call before fanning out, so parallel calls hit it.
-            var first = eligible[0];
-            results[first] = await EnrichChunkAsync(systemPrompt, results[first], cancellationToken).ConfigureAwait(false);
+            var firstIdx = eligible[0];
+            results[firstIdx] = await EnrichChunkAsync(systemPrompt, results[firstIdx], cancellationToken).ConfigureAwait(false);
 
             await Parallel.ForEachAsync(
                 eligible.Skip(1),
@@ -103,8 +132,15 @@ public sealed class ContextualChunkEnricher : IChunkEnricher
         }
 
         foreach (var chunk in results)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
             yield return chunk;
+        }
     }
+
+    private static TextChunk ValidateChunk(TextChunk chunk, string documentId) =>
+        chunk ?? throw new InvalidOperationException(
+            $"The chunk sequence for document '{documentId}' contained a null chunk.");
 
     private bool IsEligible(TextChunk chunk) => chunk.Text.Length >= _options.MinChunkLength;
 
@@ -126,6 +162,8 @@ public sealed class ContextualChunkEnricher : IChunkEnricher
         var response = _cachingFeature is not null
             ? await _cachingFeature.GetChatCompletionWithCachingAsync(request, SystemCaching, cancellationToken).ConfigureAwait(false)
             : await _chatClient.GetChatCompletionAsync(request, cancellationToken).ConfigureAwait(false);
+
+        cancellationToken.ThrowIfCancellationRequested();
 
         var summary = response.IsSuccess ? response.Content?.Trim() : null;
         if (string.IsNullOrEmpty(summary))
