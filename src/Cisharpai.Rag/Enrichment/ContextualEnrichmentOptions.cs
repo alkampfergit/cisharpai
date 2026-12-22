@@ -12,8 +12,6 @@ public sealed class ContextualEnrichmentOptions
     internal const int MaxAllowedParallelEnrichments = 32;
 
     internal const string DefaultContextPromptTemplate =
-        "You situate chunks of a document within the whole document to improve search retrieval. " +
-        "The full document follows.\n\n" +
         "<document>\n{context}\n</document>";
 
     internal const string DefaultChunkPromptTemplate =
@@ -24,8 +22,10 @@ public sealed class ContextualEnrichmentOptions
         "Answer only with the succinct context and nothing else.";
 
     /// <summary>
-    /// Template for the <b>system</b> segment, identical for every chunk of a document and therefore
-    /// cacheable. Must contain <c>{context}</c> and must not contain <c>{chunk}</c>.
+    /// Template for the <b>document</b> user message, identical for every chunk of a document and
+    /// therefore cacheable. Must contain <c>{context}</c> and must not contain <c>{chunk}</c>.
+    /// The system message contains only trusted instructions; the document goes in a lower-trust
+    /// user message to prevent prompt injection from attacker-controlled document text.
     /// </summary>
     public string ContextPromptTemplate { get; set; } = DefaultContextPromptTemplate;
 
@@ -48,8 +48,8 @@ public sealed class ContextualEnrichmentOptions
     public bool SkipSingleChunkDocuments { get; set; } = true;
 
     /// <summary>
-    /// When true (default), uses <see cref="Features.Chat.IPromptCachingFeature"/> with a cache breakpoint on the
-    /// system segment when the chat client exposes it.
+    /// When true (default), uses <see cref="Features.Chat.IPromptCachingFeature"/> with cache breakpoints on
+    /// the system message and the document user message when the chat client exposes it.
     /// </summary>
     public bool UsePromptCaching { get; set; } = true;
 

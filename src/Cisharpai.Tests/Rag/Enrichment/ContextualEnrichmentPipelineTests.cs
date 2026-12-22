@@ -87,6 +87,36 @@ public class ContextualEnrichmentPipelineTests
     }
 
     [Test]
+    public async Task Processor_ComposerCalledOncePerChunkAcrossTokenBudgetCarryover()
+    {
+        var embeddings = new FakeEmbeddingClient();
+        embeddings.EnqueueResponse(Response(1));
+        embeddings.EnqueueResponse(Response(1));
+        var composerCallCount = 0;
+        var processor = new BulkEmbeddingProcessor(embeddings, new()
+        {
+            EmbeddingTextComposer = c =>
+            {
+                Interlocked.Increment(ref composerCallCount);
+                return $"[{c.Enrichments?.ContextSummary}] {c.Text}";
+            },
+            MaxBatchTokens = 15,
+            TokenEstimator = s => s.Length,
+            MaxBatchItems = 10
+        });
+
+        await CollectBatches(processor.EmbedAsync(EnrichedChunks()));
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(composerCallCount, Is.EqualTo(2), "composer must be called exactly once per chunk");
+            Assert.That(embeddings.ReceivedRequests, Has.Count.EqualTo(2), "chunks split across two batches by token budget");
+            Assert.That(embeddings.ReceivedRequests[0].Input, Is.EqualTo(new[] { "[sum-ab] ab" }));
+            Assert.That(embeddings.ReceivedRequests[1].Input, Is.EqualTo(new[] { "[sum-cd] cd" }));
+        });
+    }
+
+    [Test]
     public void Processor_RejectsNullComposerAndNullComposedText()
     {
         Assert.Throws<ArgumentNullException>(() =>
