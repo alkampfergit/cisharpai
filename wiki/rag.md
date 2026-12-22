@@ -693,14 +693,15 @@ You can also call the enricher on its own: `enricher.EnrichAsync(new EnrichmentC
 
 ### Prompt segments and prompt caching
 
-The prompt has two segments, and each has its own template:
+The prompt uses three messages. The system message is fixed (trusted instructions and a trust boundary). The document context and chunk each get their own user message:
 
-| Segment | Template | Placeholder | Same for every chunk? |
+| Message | Template | Placeholder | Same for every chunk? |
 |---|---|---|---|
-| system | `ContextPromptTemplate` | `{context}` only | ✅ cached |
-| user | `ChunkPromptTemplate` | `{chunk}` only | ❌ changes per call |
+| system | (fixed instructions) | — | ✅ cached |
+| user 1 | `ContextPromptTemplate` | `{context}` only | ✅ cached |
+| user 2 | `ChunkPromptTemplate` | `{chunk}` only | ❌ changes per call |
 
-Validation rejects a template that is missing its own placeholder or that contains the other segment's placeholder. This means chunk-specific text can never end up in the cached prefix.
+Validation rejects a template that is missing its own placeholder or that contains the other segment's placeholder. This means chunk-specific text can never end up in the cached prefix. Document text is kept out of the system message to prevent prompt injection from untrusted documents.
 
 ```csharp
 services.AddContextualEnrichment(options =>
@@ -712,8 +713,8 @@ services.AddContextualEnrichment(options =>
 });
 ```
 
-- **Anthropic**: when the client exposes `IPromptCachingFeature` and `UsePromptCaching` is `true` (the default), every call goes through `GetChatCompletionWithCachingAsync` with `CacheSystemMessage = true`. The first chunk writes the cache and the following chunks of the same document read from it. Prefixes shorter than the model's minimum cacheable length are not cached. They still work, at full price.
-- **OpenAI / Azure OpenAI**: these providers cache automatically when the prefix is identical and at least about 1024 tokens long. Because the system segment is byte-identical for every chunk of a document, no special call is needed.
+- **Anthropic**: when the client exposes `IPromptCachingFeature` and `UsePromptCaching` is `true` (the default), every call goes through `GetChatCompletionWithCachingAsync` with `CacheSystemMessage = true` and `MessageBreakpoints = [0]`. The system message (trusted instructions only) and the first user message (document context) are both cached. The first chunk writes the cache and the following chunks of the same document read from it. Prefixes shorter than the model's minimum cacheable length are not cached. They still work, at full price.
+- **OpenAI / Azure OpenAI**: these providers cache automatically when the prefix is identical and at least about 1024 tokens long. Because the system message and document user message are byte-identical for every chunk of a document, no special call is needed.
 - **Parallelism**: with `MaxParallelEnrichments > 1`, the first eligible chunk of each document is sent alone to warm the cache. The remaining chunks then run in parallel. Output order always matches input order.
 
 ### Controlling what gets embedded
@@ -741,8 +742,8 @@ By default (`ThrowOnFailure = false`), a failed or empty model response leaves t
 
 | Option | Default | Meaning |
 |---|---|---|
-| `ContextPromptTemplate` | Anthropic-style document prompt | System segment; must contain `{context}` and must not contain `{chunk}` |
-| `ChunkPromptTemplate` | Anthropic-style "situate this chunk" prompt | User segment; must contain `{chunk}` and must not contain `{context}` |
+| `ContextPromptTemplate` | Document wrapper | Document user message; must contain `{context}` and must not contain `{chunk}` |
+| `ChunkPromptTemplate` | Anthropic-style "situate this chunk" prompt | Chunk user message; must contain `{chunk}` and must not contain `{context}` |
 | `MaxParallelEnrichments` | `1` | Concurrent calls per document; 1–32 |
 | `MinChunkLength` | `0` | Chunks shorter than this (in characters) are not enriched |
 | `SkipSingleChunkDocuments` | `true` | Documents with a single chunk are not enriched |
