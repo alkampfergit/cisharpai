@@ -6,7 +6,7 @@ using Cisharpai.Rag.Enrichment;
 using Cisharpai.Rag.Models;
 using Cisharpai.Testing;
 using Microsoft.Extensions.DependencyInjection;
-using static Cisharpai.Tests.Rag.Enrichment.ContextualChunkEnricherTests;
+using static Cisharpai.Tests.Rag.Enrichment.ChunkTestHelpers;
 
 namespace Cisharpai.Tests.Rag.Enrichment;
 
