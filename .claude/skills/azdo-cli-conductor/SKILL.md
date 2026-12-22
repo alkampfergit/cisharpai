@@ -43,7 +43,14 @@ Check `.automata/do-work-issue-discuss.md` before steering. The bot expects a ne
 
 ## 4. Review the current revision
 
-Follow the [repository PR checklist](../epic-orchestrator/references/pr-checklist.md) for CI, SonarCloud and review evidence. Inspect logs on failure. Check open issues, hotspots and coverage. Respect the user's review scope. When authorized, request up to three Copilot reviews using the repository procedure and count previous rounds. Read the full review body and inline threads. Consolidate actionable feedback with tests. After fixes, verify the checks on the latest head.
+When authorized to conduct a PR review, use this loop. This section takes precedence over the epic checklist's single-tick waiting instructions.
+
+1. Check review history and pending requests for the exact PR. Request GitHub Copilot's adaptive code review for the current head using the repository procedure. Count accepted requests, including pending rounds, toward a maximum of three per PR.
+2. Wait for Copilot to submit that review. Poll about every 30 seconds. A pending review is an active wait, including when CI or SonarCloud has already flagged findings. Avoid duplicate requests.
+3. Read the full review body and inline threads. Check CI and SonarCloud on that head, including new issues, hotspots and coverage. Send the implementing agent one actionable list with tests or verification needed. Verify the fixes on its next head.
+4. If Copilot found actionable issues, request the next round after the fixes are pushed and wait again. Stop requesting reviews when Copilot has no actionable findings or three requests have been made. Wait for the third review to finish, address its findings and verify the final head without requesting a fourth review. Continue resolving CI and SonarCloud findings even if Copilot is clean.
+
+Use the [repository PR checklist](../epic-orchestrator/references/pr-checklist.md) for quality checks and repository-specific review commands.
 
 For SDK consumer checks, test locally packed NuGet packages in an isolated app. Check the actual workflow inputs before any separate dispatch. Live integration tests can cost money. A push to `develop` can publish NuGet packages.
 
