@@ -34,13 +34,18 @@ chunk lacks.
 ## Design decisions (agreed on the issue)
 
 - **Context and chunk are separate inputs and separate prompt segments.**
-  - `ContextPromptTemplate` builds the **system** message. Its only placeholder is `{context}`.
-  - `ChunkPromptTemplate` builds the **user** message. Its only placeholder is `{chunk}`.
+  - The **system** message contains fixed trusted instructions and a trust boundary. It never
+    includes untrusted document text.
+  - `ContextPromptTemplate` builds the **first user** message (document context). Its only
+    placeholder is `{context}`.
+  - `ChunkPromptTemplate` builds the **second user** message (per-chunk). Its only placeholder
+    is `{chunk}`.
   - Validation rejects a template that is missing its own placeholder or that contains the
     other segment's placeholder. This stops chunk-specific text from ending up in the cached prefix.
 - **Prompt caching**: when the client exposes `IPromptCachingFeature` (Anthropic) and
-  `UsePromptCaching` is true, each call uses `PromptCachingOptions { CacheSystemMessage = true }`.
-  Providers that cache automatically (OpenAI and Azure) benefit from the identical system prefix
+  `UsePromptCaching` is true, each call uses `PromptCachingOptions { CacheSystemMessage = true,
+  MessageBreakpoints = [0] }` to cache both the system message and the document user message.
+  Providers that cache automatically (OpenAI and Azure) benefit from the identical prefix
   without any special call.
 - **Cache warm-up under parallelism**: chunks are processed one document at a time. When
   `MaxParallelEnrichments > 1`, the first eligible chunk is sent alone to write the cache, and
@@ -52,8 +57,8 @@ chunk lacks.
   unenriched and ingestion continues (`ThrowOnFailure = false`). When `ThrowOnFailure` is true,
   an `InvalidOperationException` carrying the provider error is thrown. Cancellation and
   transport exceptions always propagate.
-- **Untrusted data**: a fixed trust-boundary sentence is appended to the system segment. Because
-  it is constant, it does not affect caching.
+- **Untrusted data**: the system message contains only trusted instructions and a trust boundary.
+  Document text is placed in a user message (lower trust priority) to mitigate prompt injection.
 - Records stay immutable. The enricher returns `chunk with { Enrichments = ... }`.
 
 ## Acceptance criteria
