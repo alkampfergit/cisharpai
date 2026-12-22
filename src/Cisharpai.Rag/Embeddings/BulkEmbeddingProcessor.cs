@@ -68,15 +68,16 @@ public sealed class BulkEmbeddingProcessor : IBulkEmbeddingProcessor
         long totalChunksProcessed = 0;
         long failedBatches = 0;
         TextChunk? carryover = null;
+        string? carryoverText = null;
 
         while (true)
         {
             List<TextChunk> batch;
-            (batch, carryover) = await CollectBatchAsync(enumerator, carryover, cancellationToken).ConfigureAwait(false);
+            string[] composedTexts;
+            (batch, composedTexts, carryover, carryoverText) = await CollectBatchAsync(enumerator, carryover, carryoverText, cancellationToken).ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();
             if (batch.Count == 0) yield break;
 
-            var composedTexts = ComposeBatchTexts(batch);
             var result = await ProcessBatchWithRetryAsync(batch, composedTexts, batchIndex, expectedDimensions, cancellationToken)
                 .ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();
@@ -165,17 +166,18 @@ public sealed class BulkEmbeddingProcessor : IBulkEmbeddingProcessor
             await using var enumerator = chunks.GetAsyncEnumerator(cancellationToken);
             long batchIndex = 0;
             TextChunk? carryover = null;
+            string? carryoverText = null;
 
             while (true)
             {
                 List<TextChunk> batch;
-                (batch, carryover) = await CollectBatchAsync(enumerator, carryover, cancellationToken).ConfigureAwait(false);
+                string[] composedTexts;
+                (batch, composedTexts, carryover, carryoverText) = await CollectBatchAsync(enumerator, carryover, carryoverText, cancellationToken).ConfigureAwait(false);
                 cancellationToken.ThrowIfCancellationRequested();
                 if (batch.Count == 0) break;
 
                 // Reserve a delivery slot before dispatching, so input is never read arbitrarily far
                 // ahead of what the caller has actually consumed.
-                var composedTexts = ComposeBatchTexts(batch);
                 await window.WaitAsync(cancellationToken).ConfigureAwait(false);
                 await semaphore.WaitAsync(cancellationToken).ConfigureAwait(false);
                 var idx = batchIndex++;
@@ -330,17 +332,20 @@ public sealed class BulkEmbeddingProcessor : IBulkEmbeddingProcessor
         && !(start > 0 && char.IsAsciiLetter(message[start - 1]))
         && !(end < message.Length && char.IsAsciiLetter(message[end]));
 
-    private async Task<(List<TextChunk> Batch, TextChunk? Carryover)> CollectBatchAsync(
-        IAsyncEnumerator<TextChunk> enumerator, TextChunk? carryover, CancellationToken cancellationToken)
+    private async Task<(List<TextChunk> Batch, string[] ComposedTexts, TextChunk? Carryover, string? CarryoverText)> CollectBatchAsync(
+        IAsyncEnumerator<TextChunk> enumerator, TextChunk? carryover, string? carryoverText, CancellationToken cancellationToken)
     {
         var batch = new List<TextChunk>();
+        var composed = new List<string>();
         long runningTokens = 0;
 
         if (carryover is not null)
         {
             batch.Add(carryover);
+            var text = carryoverText ?? ComposeEmbeddingText(carryover);
+            composed.Add(text);
             if (_options is { MaxBatchTokens: not null, TokenEstimator: not null })
-                runningTokens += _options.TokenEstimator(ComposeEmbeddingText(carryover));
+                runningTokens += _options.TokenEstimator(text);
         }
 
         while (batch.Count < _options.MaxBatchItems)
@@ -348,33 +353,28 @@ public sealed class BulkEmbeddingProcessor : IBulkEmbeddingProcessor
             cancellationToken.ThrowIfCancellationRequested();
             var hasMore = await enumerator.MoveNextAsync().ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();
-            if (!hasMore) return (batch, null);
+            if (!hasMore) return (batch, composed.ToArray(), null, null);
             ValidateChunk(enumerator.Current);
+
+            var embeddingText = ComposeEmbeddingText(enumerator.Current);
 
             if (_options is { MaxBatchTokens: not null, TokenEstimator: not null } && batch.Count > 0)
             {
-                var tokens = _options.TokenEstimator(ComposeEmbeddingText(enumerator.Current));
+                var tokens = _options.TokenEstimator(embeddingText);
                 if (runningTokens + tokens > _options.MaxBatchTokens.Value)
-                    return (batch, enumerator.Current);
+                    return (batch, composed.ToArray(), enumerator.Current, embeddingText);
                 runningTokens += tokens;
             }
             else if (_options is { MaxBatchTokens: not null, TokenEstimator: not null })
             {
-                runningTokens += _options.TokenEstimator(ComposeEmbeddingText(enumerator.Current));
+                runningTokens += _options.TokenEstimator(embeddingText);
             }
 
             batch.Add(enumerator.Current);
+            composed.Add(embeddingText);
         }
 
-        return (batch, null);
-    }
-
-    private string[] ComposeBatchTexts(List<TextChunk> batch)
-    {
-        var texts = new string[batch.Count];
-        for (var i = 0; i < batch.Count; i++)
-            texts[i] = ComposeEmbeddingText(batch[i]);
-        return texts;
+        return (batch, composed.ToArray(), null, null);
     }
 
     private string ComposeEmbeddingText(TextChunk chunk) =>

@@ -29,14 +29,17 @@
 
 ## Algorithm (`ContextualChunkEnricher.EnrichAsync`)
 
-1. Buffer the document's chunks. A document's chunks are bounded by its in-memory text.
+1. Peek the first two chunks to detect single-chunk documents.
 2. If `SkipSingleChunkDocuments` is set and there is at most one chunk, yield the chunks unchanged.
 3. Build the system prompt once: `ContextPromptTemplate.Replace("{context}", ContextText)` plus the trust boundary.
-4. Find the eligible indices (`Text.Length >= MinChunkLength`).
-5. Sequential (`MaxParallelEnrichments == 1`): enrich each chunk and yield it in order.
-6. Parallel: enrich the first eligible chunk alone, run `Parallel.ForEachAsync` over the rest,
-   then yield in order.
-7. Each call uses the caching feature when available and enabled, otherwise `GetChatCompletionAsync`.
+4. Sequential (`MaxParallelEnrichments == 1`): stream chunks one at a time — enrich each eligible
+   chunk and yield it in order without buffering the full document.
+5. Parallel: process chunks in bounded windows of `MaxParallelEnrichments` size. Each window is
+   collected from the source, enriched, and yielded before the next window is read. The first
+   eligible chunk across all windows warms the prompt cache with a solo call; subsequent eligible
+   chunks in the same and later windows fan out via `Parallel.ForEachAsync`. This bounds memory to
+   O(MaxParallelEnrichments) and allows early disposal to skip remaining windows.
+6. Each call uses the caching feature when available and enabled, otherwise `GetChatCompletionAsync`.
    A successful, non-blank response becomes `ContextSummary` (trimmed). Otherwise the chunk
    is left as it was, or an exception is thrown when `ThrowOnFailure` is set.
 

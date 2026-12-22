@@ -622,7 +622,9 @@ public class BulkEmbeddingProcessorTests
             });
 
         Assert.ThrowsAsync<InvalidOperationException>(
-            () => Collect(processor.EmbedAsync(Enumerable.Range(0, 5).Select(Chunk))));
+            () => Collect(processor.EmbedAsync(
+                Enumerable.Range(0, 5).Select(Chunk),
+                cancellationToken: TestContext.CurrentContext.CancellationToken)));
     }
 
     // --- Options validation ---
