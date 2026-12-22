@@ -74,6 +74,13 @@
       "forbiddenFrameworkReferences": ["Microsoft.AspNetCore.App"]
     },
     {
+      "name": "Cisharpai.StructuredOutput",
+      "folder": "src",
+      "allowedProjectReferences": ["Cisharpai"],
+      "forbiddenPackages": ["NUnit*", "NSubstitute*"],
+      "forbiddenFrameworkReferences": ["Microsoft.AspNetCore.App"]
+    },
+    {
       "name": "Cisharpai.Testing",
       "folder": "src",
       "allowedProjectReferences": ["Cisharpai", "Cisharpai.Rag"],
@@ -97,7 +104,7 @@
     {
       "name": "Cisharpai.Tests",
       "folder": "src",
-      "allowedProjectReferences": ["Cisharpai", "Cisharpai.OpenAi", "Cisharpai.Anthropic", "Cisharpai.Azure", "Cisharpai.Cohere", "Cisharpai.Tests.Common", "Cisharpai.Testing", "Cisharpai.Rag", "Cisharpai.Rag.OpenAi", "Cisharpai.Rag.Tokenizers"],
+      "allowedProjectReferences": ["Cisharpai", "Cisharpai.OpenAi", "Cisharpai.Anthropic", "Cisharpai.Azure", "Cisharpai.Cohere", "Cisharpai.Tests.Common", "Cisharpai.Testing", "Cisharpai.Rag", "Cisharpai.Rag.OpenAi", "Cisharpai.Rag.Tokenizers", "Cisharpai.StructuredOutput"],
       "forbiddenPackages": [],
       "forbiddenFrameworkReferences": []
     },

@@ -37,6 +37,7 @@
     <ProjectReference Include="..\Cisharpai.Rag\Cisharpai.Rag.csproj" />
     <ProjectReference Include="..\Cisharpai.Rag.OpenAi\Cisharpai.Rag.OpenAi.csproj" />
     <ProjectReference Include="..\Cisharpai.Rag.Tokenizers\Cisharpai.Rag.Tokenizers.csproj" />
+    <ProjectReference Include="..\Cisharpai.StructuredOutput\Cisharpai.StructuredOutput.csproj" />
   </ItemGroup>
 
 </Project>
