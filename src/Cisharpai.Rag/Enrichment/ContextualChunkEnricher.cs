@@ -79,25 +79,19 @@ public sealed class ContextualChunkEnricher : IChunkEnricher
         {
             // Sequential: stream chunks without buffering the full document.
             cancellationToken.ThrowIfCancellationRequested();
-            yield return IsEligible(first)
-                ? await EnrichChunkAsync(systemPrompt, first, cancellationToken).ConfigureAwait(false)
-                : first;
+            yield return await EnrichIfEligibleAsync(systemPrompt, first, cancellationToken).ConfigureAwait(false);
 
             if (second is not null)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                yield return IsEligible(second)
-                    ? await EnrichChunkAsync(systemPrompt, second, cancellationToken).ConfigureAwait(false)
-                    : second;
+                yield return await EnrichIfEligibleAsync(systemPrompt, second, cancellationToken).ConfigureAwait(false);
             }
 
             while (await enumerator.MoveNextAsync().ConfigureAwait(false))
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 var chunk = ValidateChunk(enumerator.Current, context.DocumentId);
-                yield return IsEligible(chunk)
-                    ? await EnrichChunkAsync(systemPrompt, chunk, cancellationToken).ConfigureAwait(false)
-                    : chunk;
+                yield return await EnrichIfEligibleAsync(systemPrompt, chunk, cancellationToken).ConfigureAwait(false);
             }
 
             yield break;
@@ -143,6 +137,9 @@ public sealed class ContextualChunkEnricher : IChunkEnricher
             $"The chunk sequence for document '{documentId}' contained a null chunk.");
 
     private bool IsEligible(TextChunk chunk) => chunk.Text.Length >= _options.MinChunkLength;
+
+    private Task<TextChunk> EnrichIfEligibleAsync(string systemPrompt, TextChunk chunk, CancellationToken cancellationToken) =>
+        IsEligible(chunk) ? EnrichChunkAsync(systemPrompt, chunk, cancellationToken) : Task.FromResult(chunk);
 
     private async Task<TextChunk> EnrichChunkAsync(string systemPrompt, TextChunk chunk, CancellationToken cancellationToken)
     {
