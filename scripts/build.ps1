@@ -158,7 +158,8 @@ $packProjects = @(
     "$rootDirectory/src/Cisharpai.Testing/Cisharpai.Testing.csproj",
     "$rootDirectory/src/Cisharpai.Rag/Cisharpai.Rag.csproj",
     "$rootDirectory/src/Cisharpai.Rag.OpenAi/Cisharpai.Rag.OpenAi.csproj",
-    "$rootDirectory/src/Cisharpai.Rag.Tokenizers/Cisharpai.Rag.Tokenizers.csproj"
+    "$rootDirectory/src/Cisharpai.Rag.Tokenizers/Cisharpai.Rag.Tokenizers.csproj",
+    "$rootDirectory/src/Cisharpai.StructuredOutput/Cisharpai.StructuredOutput.csproj"
 )
 
 foreach ($proj in $packProjects) {

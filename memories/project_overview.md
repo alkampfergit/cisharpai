@@ -130,6 +130,14 @@ Consolidated package for all Azure AI services. Uses HttpClient directly (no SDK
 - `Tokenization/TokenCounterExtensions` — `ToTokenEstimator()` returns `Func<string, int>` for `BulkEmbeddingOptions.TokenEstimator`. `ToTokenSlicerFromStart()` / `ToTokenSlicerFromEnd()` return `Func<string, int, int>` for `RecursiveChunkerOptions`. All defined on `TiktokenCounter` (not `ITokenCounter`) to prevent blocking on async/remote counters.
 - References `Microsoft.ML.Tokenizers`, `Microsoft.ML.Tokenizers.Data.O200kBase`, `Microsoft.ML.Tokenizers.Data.Cl100kBase`.
 
+## Structured Output — `src/Cisharpai.StructuredOutput/`
+
+- Provider-independent JSON Schema export from .NET types using `System.Text.Json`'s `JsonSchemaExporter`.
+- `SchemaExporter` — Static helper: `GetJsonSchema<T>()` and `GetJsonSchema(Type)` wrap `JsonSchemaExporter.GetJsonSchemaAsNode()` with automatic `TypeInfoResolver` provisioning.
+- Targets `$(LibraryTargetFrameworks)` (net8.0, net10.0). On .NET 10 uses framework-bundled `System.Text.Json`; on .NET 8 references `System.Text.Json` NuGet 9.0.23 (conditional).
+- Depends only on core `Cisharpai` among solution libraries.
+- Unit tests: `src/Cisharpai.Tests/StructuredOutput/PurchaseOrderSchemaTests.cs` — schema export and deserialization with a nested purchase order model.
+
 ## Testing Package — `src/Cisharpai.Testing/`
 
 - `FakeChatCompletionClient` — Fake for `IChatCompletionClient` + all chat features. Response queues, defaults, request capture.
@@ -171,5 +179,5 @@ Pages: `index.md`, `getting-started.md`, `openai.md`, `embeddings.md`, `rag.md`,
 - `.github/workflows/ci.yml` — Build + unit tests + integration tests. .NET 8 & 10.
 - `.github/workflows/pipeline.yml` — Versioned build + NuGet publish on tags.
 - `.github/workflows/codeql.yml` — CodeQL security scanning.
-- `scripts/build.ps1` — PowerShell build script: restore, build, test, pack 9 projects.
+- `scripts/build.ps1` — PowerShell build script: restore, build, test, pack 10 projects.
 - `GitVersion.yml` — ContinuousDeployment mode.
