@@ -120,3 +120,12 @@ The original identifiers trace the design discussion. **Agreed** entries define 
 - ADR-066 through ADR-072 replace the earlier mandatory event-store sketch. The application can use the aggregate directly. The optional repository sits outside it.
 - ADR-075 complements ADR-064. Aggregated usage informs a decision. A policy can prevent the next call. Observers cannot authorize work.
 - The [backlog](backlog.md) groups the work by outcome. The [discussion notes](discussion.md) preserve examples, trade-offs and implementation questions without expanding the scope.
+
+## Phase 1 delivery decisions
+
+These decisions apply the frozen architecture to [epic #125](https://github.com/alkampfergit/cisharpai/issues/125). They preserve the original ADR numbers.
+
+- **Dependencies.** Use System.Text.Json for export, parsing and binding. Add focused local checks for a documented subset, reject unsupported assertions before dispatch and avoid third-party schema packages. Verify the extra Microsoft reference on .NET 8 in [#126](https://github.com/alkampfergit/cisharpai/issues/126).
+- **Caller experience.** [#124](https://github.com/alkampfergit/cisharpai/issues/124) accepts allowed CLR types for an entire result or one property. Callers need no explicit discriminator. The [binding experiment](experiments/allowed-types.md) illustrates one internal representation.
+- **Delivery.** One PR per child goes directly to `develop`, one merge at a time. [Native dependencies](phase-1.md#development-plan) determine which changes are ready. Automation dispatch is a separate action.
+- **Phase boundary.** Capture the [working package evidence](discussion.md#phase-1-handoff) before refining or publishing Phase 2.

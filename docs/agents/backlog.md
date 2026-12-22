@@ -8,7 +8,14 @@ For every issue, add focused tests with the behavior and follow the [repository 
 
 ## M1 — Structured output
 
-See the [refined Phase 1 epic](phase-1.md) for ten child issues and the [parallel development plan](phase-1.md#development-plan). AG-06 and AG-07 below summarize the scope. Their lettered children replace these two rows when creating issues.
+[#125](https://github.com/alkampfergit/cisharpai/issues/125) is the Phase 1 tracking issue. [All ten children and their prerequisites](phase-1.md#development-plan) are also recorded on GitHub as native relationships. AG-06 and AG-07 summarize that work. Each child has its own PR to `develop`. Verify each merge and closure before starting dependent work.
+
+| Group | GitHub children |
+|---|---|
+| AG-06 | [#126](https://github.com/alkampfergit/cisharpai/issues/126) packaging · [#127](https://github.com/alkampfergit/cisharpai/issues/127) contracts · [#128](https://github.com/alkampfergit/cisharpai/issues/128) generation · [#124](https://github.com/alkampfergit/cisharpai/issues/124) type selection · [#129](https://github.com/alkampfergit/cisharpai/issues/129) adaptation · [#130](https://github.com/alkampfergit/cisharpai/issues/130) local validation |
+| AG-07 | [#131](https://github.com/alkampfergit/cisharpai/issues/131) one attempt · [#132](https://github.com/alkampfergit/cisharpai/issues/132) enforcement · [#133](https://github.com/alkampfergit/cisharpai/issues/133) correction · [#134](https://github.com/alkampfergit/cisharpai/issues/134) caching |
+
+[Phase completion evidence](discussion.md#phase-1-handoff) informs the next epic. The remaining phases are planning notes.
 
 **Outcome** — A caller can request a typed result without referencing Agents. Decisions [ADR-025 through ADR-031](decisions.md#schema-guided-decisions-and-structured-output) govern both the standalone path and the primitive that Agents will use.
 

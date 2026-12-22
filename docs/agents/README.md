@@ -1,6 +1,8 @@
-# Epic · Provider-independent agents with Schema-Guided Reasoning
+# Provider-independent agents with Schema-Guided Reasoning
 
-**Architecture frozen · Implementation planned · ADR-001 through ADR-075**
+**Architecture frozen · Phase 1 backlog published · ADR-001 through ADR-075**
+
+[🎯 EPIC #125](https://github.com/alkampfergit/cisharpai/issues/125) tracks the ten StructuredOutput children. Start with the [dependency table and PR workflow](phase-1.md#development-plan). Each child lands through its own PR to `develop`. The [handoff record](discussion.md#phase-1-handoff) captures what the implementation teaches us before Phase 2.
 
 An application should be able to expose its existing commands to an agent, control which operations the agent may execute, and resume a conversation on a different machine. The same agent can work unattended or ask a user for missing information. Developers who only need a typed model response can install structured output independently.
 

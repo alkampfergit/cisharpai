@@ -1,6 +1,6 @@
 # Phase 1 epic · Typed structured output for Cisharpai
 
-[Architecture](README.md) · [Decisions](decisions.md#schema-guided-decisions-and-structured-output) · [Phase roadmap](backlog.md)
+[🎯 EPIC #125](https://github.com/alkampfergit/cisharpai/issues/125) · [Architecture](README.md) · [Decisions](decisions.md#schema-guided-decisions-and-structured-output) · [Phase roadmap](backlog.md)
 
 **Deliverable** — A standalone `Cisharpai.StructuredOutput` package for .NET 8 and .NET 10. An application can turn a message into a validated C# record using its existing chat client. No agent runtime, provider SDK or third-party schema library is required by the package.
 
@@ -133,9 +133,33 @@ These examples assume a compatible configured model and use proposed names. The 
 
 ## Development plan
 
-AG-06 and AG-07 expand into ten proposed child issues for this epic. All identifiers are planning IDs. Review the working package before refining Phase 2.
+[Epic #125](https://github.com/alkampfergit/cisharpai/issues/125) tracks the ten children below. AG-06 and AG-07 remain scope summaries. The arrows in the diagram and GitHub's native **blocked by** relationships represent implementation prerequisites. The table records the original graph even after the issues close.
 
-While AG-06a checks packages, another contributor can prepare example payloads for AG-06b. Land AG-06a and AG-06b in order. Then use **four independent branches**. Each branch has a first child and a follow-on. Developers can start their second child as soon as its prerequisites are ready. There is no global barrier between the two columns.
+| Child | Work | Prerequisite | Owner |
+|---|---|---|---|
+| [#126](https://github.com/alkampfergit/cisharpai/issues/126) · AG-06a | Package and verify dependencies | — | Integration |
+| [#127](https://github.com/alkampfergit/cisharpai/issues/127) · AG-06b | Publish contracts and fixtures | [#126](https://github.com/alkampfergit/cisharpai/issues/126) | Integration |
+| [#128](https://github.com/alkampfergit/cisharpai/issues/128) · AG-06c | Generate CLR schemas | [#127](https://github.com/alkampfergit/cisharpai/issues/127) | A |
+| [#124](https://github.com/alkampfergit/cisharpai/issues/124) · AG-06d | Choose one of several allowed CLR types | [#128](https://github.com/alkampfergit/cisharpai/issues/128) | A |
+| [#129](https://github.com/alkampfergit/cisharpai/issues/129) · AG-06e | Adapt a schema to a declared capability profile | [#127](https://github.com/alkampfergit/cisharpai/issues/127) | B |
+| [#130](https://github.com/alkampfergit/cisharpai/issues/130) · AG-06f | Validate locally and report actionable failures | [#127](https://github.com/alkampfergit/cisharpai/issues/127) | C |
+| [#131](https://github.com/alkampfergit/cisharpai/issues/131) · AG-07a | Execute one typed attempt | [#127](https://github.com/alkampfergit/cisharpai/issues/127) | D |
+| [#132](https://github.com/alkampfergit/cisharpai/issues/132) · AG-07b | Select and enforce the permitted request mode | [#129](https://github.com/alkampfergit/cisharpai/issues/129) | B |
+| [#133](https://github.com/alkampfergit/cisharpai/issues/133) · AG-07c | Add bounded correction for standalone callers | [#131](https://github.com/alkampfergit/cisharpai/issues/131) | D |
+| [#134](https://github.com/alkampfergit/cisharpai/issues/134) · AG-07d | Cache generated schemas safely | [#127](https://github.com/alkampfergit/cisharpai/issues/127) | C |
+
+### One PR per child
+
+1. **Start from the latest `develop`.** The delivery decision supersedes the earlier idea of a phase-wide integration branch. Use a short-lived branch per child and target `develop` directly. The repository's [automation configuration](../../.automata/config.json) uses the same base.
+2. **Check the prerequisite PR merged.** GitHub removes a native blocker when its issue closes, including manual closure. Confirm the change landed before relying on it. The `automated` label dispatches work separately. Apply it only when ready to start that child. Leave the tracking epic off the queue.
+3. **Merge one child PR at a time.** Put `Closes #126` in the description of the first PR and substitute the corresponding child number thereafter. Link epic #125 as context without a closing keyword. Include focused tests, documentation and any required shared-file edits in the same PR.
+4. **Verify closure and refresh.** Once CI and review pass, merge into `develop`. Verify GitHub closed the child and updated the blockers. Refresh the next branch from `develop` and rerun checks. Closing a prerequisite never applies `automated` to its dependants.
+
+The first two merges are #126 and #127. This makes #128, #129, #130, #131 and #134 eligible. Then #128 unblocks #124, #129 unblocks #132 and #131 unblocks #133. If working sequentially, one valid order is `126 → 127 → 128 → 124 → 129 → 132 → 130 → 134 → 131 → 133`. The order among independent issues is a scheduling choice.
+
+### Independent workstreams
+
+The following groups reduce overlapping edits when preparing work in parallel. Each follow-on still uses its own PR.
 
 | Owner | First child | Follow-on | Exclusive production and test folders |
 |---|---|---|---|
@@ -144,7 +168,7 @@ While AG-06a checks packages, another contributor can prepare example payloads f
 | C · Local processing | AG-06f validation | AG-07d caching | `Validation/`, `Caching/` |
 | D · Caller experience | AG-07a single attempt | AG-07c correction | `Attempts/`, `Correction/` |
 
-The folders are relative to `src/Cisharpai.StructuredOutput/` and `src/Cisharpai.Tests/StructuredOutput/`. Five children are ready after AG-06b. AG-07d can use a test generator and run on a fifth branch immediately. Pairing it with AG-06f keeps the number of active branches down while the longer dependency chains finish. With three developers, finish A, B and C first, then assign D to the first free owner.
+The folders are relative to `src/Cisharpai.StructuredOutput/` and `src/Cisharpai.Tests/StructuredOutput/`. Five children are ready after AG-06b. AG-07d can use a test generator and start independently. Pairing it with AG-06f reduces concurrent work. With three developers, finish A, B and C first, then assign D to the first free owner.
 
 ```mermaid
 flowchart TD
@@ -164,14 +188,14 @@ flowchart TD
     J --> K
 ```
 
-The arrows show **development dependencies**. Tests against stubs let AG-07a and AG-07c progress while other branches implement their collaborators. The final package needs every branch. Keep end-to-end acceptance open until the concrete components have run together.
+The arrows show **development dependencies**. Tests against stubs let AG-07a and AG-07c progress while other branches implement their collaborators. The final package needs all ten children. Keep end-to-end acceptance open until the concrete components have run together.
 
 ### Who edits shared files
 
-- **AG-06a owner** handles solution and project references, central versions, architecture allowlists and build/pack scripts. No parallel branch edits those files independently.
+- **AG-06a owner** handles solution and project references, central versions, architecture allowlists and build/pack scripts. Coordinate any later edits to these files through the relevant child PR.
 - **AG-06b owner** publishes immutable contracts and read-only fixtures under `Contracts/` and `StructuredOutput/Fixtures/` respectively. If a contract proves insufficient, land one change there and update dependent branches before continuing.
 - **Branch owners** add their own source, NUnit tests and documentation examples in distinct files. Use hand-written fixtures, the existing [fake client](../../src/Cisharpai.Testing/FakeChatCompletionClient.cs) and NSubstitute for mocks. Use separate worktrees to isolate build outputs.
-- **One integration owner** wires concrete defaults, public extension methods and optional DI together. This owner assembles package documentation, wiki navigation, release notes, project overview and any affected expert guide. Coordinate these shared edits in the phase PR. Each feature supplies its test and documentation changes.
+- **Each child owner** delivers a passing change including its own tests and documentation. Coordinate shared edits to wiki navigation, release notes, the project overview and any affected expert guide. As collaborators become available, wire the concrete defaults, public extension methods and optional DI. The final child PR verifies complete composition and both packaged examples.
 
 Keep AG-06c and AG-06d together because exporting the allowed variants builds on the same CLR contracts. Keep AG-06e and AG-07b together because an unsupported schema must lead to the same decision in both. Keep AG-07a and AG-07c together because they share error classification. No branch should require changes to existing provider request serialization.
 
@@ -211,7 +235,7 @@ The first release targets the shapes needed by the examples, shared fixtures and
 
 ### AG-06a · Package and verify dependencies
 
-**Depends on** — None. **Owner** — Integration.
+[#126](https://github.com/alkampfergit/cisharpai/issues/126) · **Depends on** — None. **Owner** — Integration.
 
 Create the package and settle dependency compatibility before consumers build against it.
 
@@ -221,7 +245,7 @@ Create the package and settle dependency compatibility before consumers build ag
 
 ### AG-06b · Publish contracts and fixtures
 
-**Depends on** — AG-06a. **Owner** — Integration.
+[#127](https://github.com/alkampfergit/cisharpai/issues/127) · **Depends on** — AG-06a. **Owner** — Integration.
 
 Give each developer a stable input and output to build against. Keep the public API small. Internal contracts are sufficient for implementation-only collaborators.
 
@@ -231,7 +255,7 @@ Give each developer a stable input and output to build against. Keep the public 
 
 ### AG-06c · Generate CLR schemas
 
-**Depends on** — AG-06b. **Owner** — A.
+[#128](https://github.com/alkampfergit/cisharpai/issues/128) · **Depends on** — AG-06b. **Owner** — A.
 
 - [ ] Use `JsonSchemaExporter.GetJsonSchemaAsNode` for both generic and runtime types. Exercise nested objects, arrays, enums, naming policies, ignored members and property names on both frameworks.
 - [ ] Distinguish presence from nullability. Round-trip a required nullable property and a genuinely optional field. Report unsupported converters or shapes clearly.
@@ -239,7 +263,7 @@ Give each developer a stable input and output to build against. Keep the public 
 
 ### AG-06d Choose one of several allowed CLR types
 
-**Depends on** — AG-06c. **Owner** — A. **Examples** — [Whole response and property selection](#choose-one-of-several-output-classes).
+[#124](https://github.com/alkampfergit/cisharpai/issues/124) · **Depends on** — AG-06c. **Owner** — A. **Examples** — [Whole response and property selection](#choose-one-of-several-output-classes).
 
 As an application developer, I want to supply a runtime list of concrete classes and receive exactly one allowed instance, either as the result or inside a containing result. My domain classes need no common base for a root or `object` choice, no discriminator member, no JSON attributes and no special converter of their own.
 
@@ -267,7 +291,7 @@ A root choice can use the same wrapper without the surrounding decision. Each al
 
 ### AG-06e · Adapt a schema to a declared capability profile
 
-**Depends on** — AG-06b. **Owner** — B.
+[#129](https://github.com/alkampfergit/cisharpai/issues/129) · **Depends on** — AG-06b. **Owner** — B.
 
 - [ ] Adapt a copy of the canonical fixture. Check nested object requirements, additional properties, nullable fields, alternatives and local references. Reusing the original with a different profile yields independent results.
 - [ ] Return a useful schema path and explanation for unsupported constructs. Never silently discard a constraint to claim strict compatibility.
@@ -275,7 +299,7 @@ A root choice can use the same wrapper without the surrounding decision. Each al
 
 ### AG-06f · Validate locally and report actionable failures
 
-**Depends on** — AG-06b. **Owner** — C.
+[#130](https://github.com/alkampfergit/cisharpai/issues/130) · **Depends on** — AG-06b. **Owner** — C.
 
 - [ ] Use System.Text.Json and focused local checks to validate the response against the original schema before CLR binding. Distinguish malformed JSON, a bad schema and a schema mismatch. Return instance path and failing keyword without including sensitive payloads by default.
 - [ ] Cover required and nullable fields, enums, additional properties, alternatives and local references. Resolve no external files or network references. Reject unsupported assertions and invalid references at preflight. Test a non-progressing reference cycle and depth limits.
@@ -283,7 +307,7 @@ A root choice can use the same wrapper without the surrounding decision. Each al
 
 ### AG-07a · Execute one typed attempt
 
-**Depends on** — AG-06b. **Owner** — D.
+[#131](https://github.com/alkampfergit/cisharpai/issues/131) · **Depends on** — AG-06b. **Owner** — D.
 
 - [ ] Use the shared collaborators to support generic, runtime type and explicit schema results. Verify one client call for a valid plan and zero calls for an unsupported schema keyword or other preflight failure. Keep the original request and messages unchanged.
 - [ ] Use scripted responses for success, failure, refusal, incomplete output, invalid JSON, validation failure and CLR binding failure. Retain the source response and diagnostics. Check cancellation before dispatch and after return.
@@ -291,7 +315,7 @@ A root choice can use the same wrapper without the surrounding decision. Each al
 
 ### AG-07b · Select and enforce the permitted request mode
 
-**Depends on** — AG-06e. **Owner** — B.
+[#132](https://github.com/alkampfergit/cisharpai/issues/132) · **Depends on** — AG-06e. **Owner** — B.
 
 - [ ] Implement the proposed policy table below. Evaluate capability and compatibility before invocation. Expose which path was selected. A strict request with unknown support cannot silently downgrade.
 - [ ] Exercise enabled and disabled JSON features, custom profiles and incompatible schemas. Reject conflicting output-format overrides before dispatch while preserving unrelated `ExtraParameters`.
@@ -299,7 +323,7 @@ A root choice can use the same wrapper without the surrounding decision. Each al
 
 ### AG-07c · Add bounded correction for standalone callers
 
-**Depends on** — AG-07a. **Owner** — D.
+[#133](https://github.com/alkampfergit/cisharpai/issues/133) · **Depends on** — AG-07a. **Owner** — D.
 
 - [ ] Build on the one-attempt primitive. Default to zero corrections. For a limit of N, allow at most 1 + N client calls. Reject negative limits before dispatch.
 - [ ] Retry only correctable model output errors. Supply concise feedback without mutating the caller's messages. Stop on success, refusal, incomplete response, provider error, invalid configuration, unsupported mode, cancellation or exhaustion.
@@ -307,7 +331,7 @@ A root choice can use the same wrapper without the surrounding decision. Each al
 
 ### AG-07d · Cache generated schemas safely
 
-**Depends on** — AG-06b. **Owner** — C.
+[#134](https://github.com/alkampfergit/cisharpai/issues/134) · **Depends on** — AG-06b. **Owner** — C.
 
 - [ ] Wrap the generator. Scope reuse to a compatible type, serializer contract and customization configuration. Test cache separation across naming policies, enum converters and profiles.
 - [ ] Cache immutable canonical output only. Keep provider transformations and request-specific changes isolated. Provide a way to bypass reuse for changing contracts.
@@ -337,8 +361,8 @@ For review, default to strict with explicit model capabilities and zero automati
 
 ## Integration and handoff
 
-1. Use a phase integration branch for combined builds. Child PRs targeting a feature branch do not match the [current CI triggers](../../.github/workflows/ci.yml). Run local checks on each branch and exercise combined CI through a phase PR targeting `develop`. A push to `develop` can publish packages.
-2. Run the new NUnit tests on both target frameworks. Then run the architecture checks and full build in the integration worktree. The build script cleans output directories, so isolate them across worktrees.
+1. Run the [repository CI](../../.github/workflows/ci.yml) on each PR targeting `develop`. A push to `develop` can publish NuGet packages. Review the package list in #126 and check what each merge will publish. Keep each child buildable without pending siblings.
+2. Run the new NUnit tests on both target frameworks. Then run the architecture checks and full build in the child worktree. The build script cleans output directories, so isolate them across worktrees.
 
 ```sh
 dotnet test src/Cisharpai.Tests/Cisharpai.Tests.csproj -c Release -f net8.0 --filter FullyQualifiedName~StructuredOutput
@@ -348,4 +372,4 @@ pwsh -NoProfile -File scripts/build.ps1
 ```
 
 3. Run the [purchase order example](#extract-a-purchase-order-from-a-message) against the packed library in both target frameworks. Exercise [both allowed-type examples](#choose-one-of-several-output-classes), a runtime type and raw schema, unsupported strict mode with zero calls, and an invalid response corrected exactly once. Recheck the [project checklist](../../AGENTS.md). Keep live provider tests separate from credential-free acceptance.
-4. Before refining Phase 2, capture the actual API, dependency versions, provider matrix, any unsupported schema constructs, per-attempt diagnostics and measured call counts. Use those results to revisit the agent executor boundary. Keep subsequent phases at roadmap detail until then.
+4. Complete the [Phase 1 handoff record](discussion.md#phase-1-handoff) in the final child PR. Verify all ten child merges, the combined checks and consumer examples before closing #125. Use the record to refine Phase 2. Keep subsequent phases at roadmap detail until then.

@@ -1,6 +1,6 @@
 # Design discussion and implementation examples
 
-[Parent epic](README.md) · [Decision log](decisions.md) · [Delivery backlog](backlog.md)
+[Architecture overview](README.md) · [Phase 1 epic #125](https://github.com/alkampfergit/cisharpai/issues/125) · [Decision log](decisions.md) · [Delivery backlog](backlog.md)
 
 These notes preserve the reasoning behind the freeze and examples worth revisiting during development. The [decision log](decisions.md) defines the commitments. Code below illustrates the intended behavior. Developers can choose signatures, serializers and test fixtures when implementing each feature.
 
@@ -147,3 +147,31 @@ Resolve these details within their owning issues and record the results alongsid
 | AG-14 and AG-15 | How does the host deliver immediate and deferred responses? Specify partial, declined, duplicate and mismatched answers. Typed forms remain optional. |
 | AG-19, AG-21 and AG-22 | What happens when a definition, command handler or instruction source changes between suspension and resumption? Consider version references or snapshots (AG-21e) and retention limits. |
 | AG-24 and AG-25 | Ensure every agent-controlled provider attempt is accounted for and authorized. Document behavior when usage is unavailable or a policy service fails. |
+
+## Phase 1 handoff
+
+The [Phase 1 plan](phase-1.md) is the intended behavior. The [issue map](phase-1.md#development-plan) identifies the child that owns each change. Keep the results below in the repository so the next phase can rely on tested behavior even after the issues are closed.
+
+### What changed during refinement
+
+- We chose the .NET serializer and limited custom validation to keep deployment dependencies small. Exporting a schema and deserializing JSON do not prove that the payload satisfies every constraint. The [validation scope](phase-1.md#where-custom-code-is-needed) explains what must be checked locally.
+- We originally considered caller-defined discriminated unions. Runtime command registries may contain unrelated types with identical fields. The [experiment for #124](experiments/allowed-types.md) verified that an internal choice map can bind them at the root or on a selected property. The 25 checks per framework establish feasibility only. They leave provider schema composition and the actual library API to the implementation.
+- A phase-wide integration branch would delay publication of intermediate packages. We chose one PR per child into `develop` for smaller reviews, existing CI coverage and automatic issue closure after merge. Each PR must account for the potential NuGet publish on a push to `develop`. Independent preparation is possible after the shared contracts land.
+- GitHub tracks native sub-issues and prerequisites. A closed prerequisite can unblock children even when its implementation has not merged. Verify the merged PR first. The `automated` label starts a separate agent and must be applied deliberately.
+
+### Evidence to capture before closing the epic
+
+Update these entries as each child lands. Record the merged PR or commit, verified result and any remaining limitation. Where the working API differs from a proposed example, update the example and explain the change here.
+
+| Evidence | Source | Result at planning time |
+|---|---|---|
+| Package version, .NET 8 and 10 consumers, actual dependency graph | #126 and final package check | Pending |
+| Public signatures, settings, shared fixtures and schema reuse | #127, #128, #134 | Pending |
+| Allowed types at root, on `object` and on a base-typed property | #124 | [Standalone probe](experiments/allowed-types.md) passed. Library tests pending. |
+| Provider and model capability matrix, unsupported keywords, refusal behavior | #129, #130, #132 | Pending |
+| Client calls for success, preflight rejection, correction, cancellation and exhaustion | #131, #133 | Pending |
+| Final examples, full build and merged child PRs | [Epic #125](https://github.com/alkampfergit/cisharpai/issues/125) | Pending |
+
+### Inputs to Phase 2
+
+Use the verified one-attempt API to decide where the agent requests authorization, records reported usage and emits a validation failure. Check which provider behaviors remain hidden inside a client invocation. Use the actual validated result and error contracts to design replay fixtures. Carry unresolved limitations into the next refinement without silently expanding Phase 1.

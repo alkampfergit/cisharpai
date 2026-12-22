@@ -1,6 +1,6 @@
 # AG-06d experiment · Bind a choice of CLR types
 
-[Phase 1 acceptance criteria](../phase-1.md#ag-06d-choose-one-of-several-allowed-clr-types) · [Intended caller experience](../phase-1.md#choose-one-of-several-output-classes)
+[#124](https://github.com/alkampfergit/cisharpai/issues/124) · [Phase 1 acceptance criteria](../phase-1.md#ag-06d-choose-one-of-several-allowed-clr-types) · [Intended caller experience](../phase-1.md#choose-one-of-several-output-classes)
 
 **Finding.** A list of concrete CLR types is sufficient for the caller. Even when two classes have identical properties, a small model-facing wrapper can identify the selected class. The same binding function works at the root and on a specific `object` or base-class property. The domain classes require no attributes.
 
