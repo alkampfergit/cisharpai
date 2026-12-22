@@ -4,6 +4,8 @@ root = true
 [*.cs]
 # Use collection expressions (IDE0028) — SonarCloud flags this; catch locally
 dotnet_diagnostic.IDE0028.severity = warning
+# Cognitive complexity (S3776) — SonarCloud enforces threshold 15; catch locally
+dotnet_diagnostic.S3776.severity = warning
 
 # Test files
 [**/*Tests.cs]
@@ -11,6 +13,8 @@ dotnet_diagnostic.IDE0028.severity = warning
 dotnet_diagnostic.CA1707.severity = none
 # Assert.Multiple not enforced in this project
 dotnet_diagnostic.NUnit2045.severity = none
+# Cognitive complexity thresholds are relaxed for test code
+dotnet_diagnostic.S3776.severity = none
 
 # Test helper/base/fixture files in test projects
 [**/Cisharpai.Tests/**/*.cs]

@@ -40,7 +40,7 @@ public class ContextualChunkEnricherTests
     }
 
     [Test]
-    public async Task EnrichAsync_PutsContextInSystemSegmentAndChunkInUserSegment()
+    public async Task EnrichAsync_PutsInstructionsInSystemAndDocumentAndChunkInSeparateUserMessages()
     {
         var fake = new FakeChatCompletionClient(FakeChatFeatures.None) { DefaultResponse = FakeResponses.Chat("ctx") };
         var enricher = new ContextualChunkEnricher(fake, new ContextualEnrichmentOptions
@@ -57,13 +57,17 @@ public class ContextualChunkEnricherTests
         var second = fake.ReceivedRequests[1];
         Assert.Multiple(() =>
         {
+            Assert.That(first.Messages, Has.Count.EqualTo(3));
             Assert.That(first.Messages[0].Role, Is.EqualTo(LlmRole.System));
-            Assert.That(first.Messages[0].Content, Does.Contain(Document));
-            Assert.That(first.Messages[0].Content, Does.Not.Contain("Data retention policy"));
+            Assert.That(first.Messages[0].Content, Does.Not.Contain(Document), "document must not be in the system message");
+            Assert.That(first.Messages[0].Content, Does.Contain("untrusted data"), "trust boundary must be in system message");
             Assert.That(first.Messages[1].Role, Is.EqualTo(LlmRole.User));
-            Assert.That(first.Messages[1].Content, Does.Contain("Data retention policy"));
-            Assert.That(first.Messages[1].Content, Does.Not.Contain(Document));
-            Assert.That(second.Messages[0].Content, Is.EqualTo(first.Messages[0].Content), "system prefix must be identical for caching");
+            Assert.That(first.Messages[1].Content, Does.Contain(Document), "document context in first user message");
+            Assert.That(first.Messages[2].Role, Is.EqualTo(LlmRole.User));
+            Assert.That(first.Messages[2].Content, Does.Contain("Data retention policy"), "chunk in second user message");
+            Assert.That(first.Messages[2].Content, Does.Not.Contain(Document));
+            Assert.That(second.Messages[0].Content, Is.EqualTo(first.Messages[0].Content), "system must be identical for caching");
+            Assert.That(second.Messages[1].Content, Is.EqualTo(first.Messages[1].Content), "document must be identical for caching");
             Assert.That(first.Model, Is.EqualTo("enrich-model"));
             Assert.That(first.Temperature, Is.EqualTo(0.2));
             Assert.That(first.MaxTokens, Is.EqualTo(50));
@@ -71,7 +75,7 @@ public class ContextualChunkEnricherTests
     }
 
     [Test]
-    public async Task EnrichAsync_UsesPromptCachingFeatureOnSystemMessageWhenAvailable()
+    public async Task EnrichAsync_UsesPromptCachingOnSystemAndDocumentMessages()
     {
         var fake = new FakeChatCompletionClient(FakeChatFeatures.PromptCaching);
         fake.DefaultPromptCachingResponse = FakeResponses.CachedChat("ctx", cachedInputTokens: 1000);
@@ -83,6 +87,8 @@ public class ContextualChunkEnricherTests
         {
             Assert.That(fake.ReceivedPromptCachingRequests, Has.Count.EqualTo(2));
             Assert.That(fake.ReceivedPromptCachingRequests.All(r => r.Options.CacheSystemMessage), Is.True);
+            Assert.That(fake.ReceivedPromptCachingRequests.All(r => r.Options.MessageBreakpoints.SequenceEqual(new[] { 0 })), Is.True,
+                "document user message must be cached via MessageBreakpoints[0]");
             Assert.That(fake.ReceivedRequests, Is.Empty);
             Assert.That(result.All(c => c.Enrichments?.ContextSummary == "ctx"), Is.True);
         });
@@ -113,8 +119,8 @@ public class ContextualChunkEnricherTests
         await Collect(enricher.EnrichAsync(Context, ToAsync(TwoChunks())));
 
         var request = fake.ReceivedRequests[0];
-        Assert.That(request.Messages[0].Content, Does.StartWith("CONTRACT: " + Document));
-        Assert.That(request.Messages[1].Content, Is.EqualTo("CLAUSE: Data retention policy"));
+        Assert.That(request.Messages[1].Content, Is.EqualTo("CONTRACT: " + Document));
+        Assert.That(request.Messages[2].Content, Is.EqualTo("CLAUSE: Data retention policy"));
     }
 
     [Test]
@@ -265,7 +271,7 @@ public class ContextualChunkEnricherTests
                 await Task.Delay(10);
                 Interlocked.Decrement(ref active);
                 if (callNumber == 1) Volatile.Write(ref firstCompleted, true);
-                return FakeResponses.Chat("summary of " + request.Messages[1].Content);
+                return FakeResponses.Chat("summary of " + request.Messages[2].Content);
             });
         var enricher = new ContextualChunkEnricher(client, new ContextualEnrichmentOptions
         {
@@ -283,6 +289,36 @@ public class ContextualChunkEnricherTests
                 Is.EqualTo(chunks.Select(c => "summary of " + c.Text)));
             Assert.That(startedBeforeFirstCompleted, Is.Zero, "first call must complete before fan-out");
             Assert.That(maxActive, Is.InRange(2, maxParallel));
+        });
+    }
+
+    [Test]
+    public async Task EnrichAsync_ParallelBoundsReadAheadAndDisposesOnEarlyExit()
+    {
+        const int maxParallel = 2;
+        const int totalChunks = 10;
+        var fake = new FakeChatCompletionClient(FakeChatFeatures.None) { DefaultResponse = FakeResponses.Chat("ctx") };
+        var enricher = new ContextualChunkEnricher(fake, new ContextualEnrichmentOptions
+        {
+            MaxParallelEnrichments = maxParallel
+        });
+        var chunks = Enumerable.Range(0, totalChunks).Select(i => new TextChunk("doc-1", i, i, i + 1, "chunk" + i)).ToArray();
+        var source = new CountingAsyncEnumerable(chunks);
+
+        // Consume only the first result, then dispose
+        await using (var enumerator = enricher.EnrichAsync(Context, source).GetAsyncEnumerator())
+        {
+            Assert.That(await enumerator.MoveNextAsync(), Is.True);
+            Assert.That(enumerator.Current.Index, Is.EqualTo(0));
+        }
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(source.ReadCount, Is.LessThanOrEqualTo(maxParallel + 2),
+                "should read at most one window (maxParallel) plus the two-element peek");
+            Assert.That(source.Disposed, Is.True, "source enumerator must be disposed");
+            Assert.That(fake.CallCount, Is.LessThanOrEqualTo(maxParallel + 1),
+                "should not enrich chunks beyond the first window");
         });
     }
 
@@ -337,7 +373,7 @@ public class ContextualChunkEnricherTests
 
         await Collect(enricher.EnrichAsync(Context, ToAsync(TwoChunks())));
 
-        Assert.That(fake.ReceivedRequests[0].Messages[1].Content, Does.StartWith("A "));
+        Assert.That(fake.ReceivedRequests[0].Messages[2].Content, Does.StartWith("A "));
     }
 
     private static void InterlockedMax(ref int target, int value)
