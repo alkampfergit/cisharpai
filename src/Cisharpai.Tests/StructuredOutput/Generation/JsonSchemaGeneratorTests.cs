@@ -728,7 +728,7 @@ public class JsonSchemaGeneratorTests
         var schema = generator.GenerateSchema(typeof(FixturePurchaseOrder), CamelCaseOptions);
 
         var additionalPropsValue = schema["additionalProperties"]?.GetValue<bool>();
-        Assert.That(additionalPropsValue, Is.Null.Or.Not.EqualTo(false),
+        Assert.That(additionalPropsValue, Is.Null.Or.True,
             "Generator should not impose additionalProperties:false — that is a provider adaptation concern");
     }
 
