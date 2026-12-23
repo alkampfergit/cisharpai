@@ -136,7 +136,27 @@ Consolidated package for all Azure AI services. Uses HttpClient directly (no SDK
 - `SchemaExporter` — Static helper: `GetJsonSchema<T>()` and `GetJsonSchema(Type)` wrap `JsonSchemaExporter.GetJsonSchemaAsNode()` with automatic `TypeInfoResolver` provisioning.
 - Targets `$(LibraryTargetFrameworks)` (net8.0, net10.0). On .NET 10 uses framework-bundled `System.Text.Json`; on .NET 8 references `System.Text.Json` NuGet 9.0.23 (conditional).
 - Depends only on core `Cisharpai` among solution libraries.
+- **`Contracts/`** — Shared immutable contracts for the structured-output pipeline:
+  - `SchemaEnforcement` enum — Strict, JsonMode, Prompt, Auto enforcement modes.
+  - `AttemptOutcome` enum — Success, ProviderFailure, Refusal, IncompleteResponse, JsonSyntaxError, SchemaMismatch, BindingFailure.
+  - `ValidationDiagnostic` record — InstancePath, Message, SchemaPath, Keyword.
+  - `StructuredOutputOptions` record — Enforcement, MaxCorrectionAttempts, SchemaName, SerializerOptions, ExplicitSchema.
+  - `StructuredOutputAttempt` record — Outcome, EffectiveMode, RawJson, Diagnostics, SourceResponse, token usage.
+  - `StructuredOutputResult<T>` record — IsSuccess, Value, Outcome, EffectiveMode, Diagnostics, Attempts, usage, ErrorMessage, Refusal. Factory methods: `Successful`, `Failed`.
+  - `EnforcementPlan` record — RequestedMode, EffectiveMode, ProviderEnforcesSchema, LibraryValidatesSchema, LibraryDeserializes, IsSupported, RejectionReason.
+  - `ErrorPrecedence` static class — Higher(), IsTerminal(), IsCorrectable(), GetPrecedenceOrder().
+  - `SupportedKeywords` static class — Structural and Annotation keyword sets for Phase 1 JSON Schema subset.
+  - `ISchemaGenerator` interface — GenerateSchema(Type, JsonSerializerOptions?).
+  - `IOutputValidator` interface — Validate(JsonElement, JsonNode).
+  - `ISchemaAdapter` interface + `SchemaAdaptationResult` record — Adapt(JsonNode, EnforcementPlan).
+  - `StructuredOutputDefaults` record — Integration connection point for SchemaGenerator, OutputValidator, SchemaAdapter, DefaultOptions.
 - Unit tests: `src/Cisharpai.Tests/StructuredOutput/PurchaseOrderSchemaTests.cs` — schema export and deserialization with a nested purchase order model.
+- Contract tests: `src/Cisharpai.Tests/StructuredOutput/Contracts/` — focused NUnit tests for each contract type.
+- **`src/Cisharpai.Tests/StructuredOutput/Fixtures/`** — Hand-authored test fixtures:
+  - `FixtureModels.cs` — PurchaseOrder, identical-shaped LookupOrder/CancelOrder, NullabilityFixture, Company with local $ref, enum, object/base-class properties.
+  - `FixtureJsonSamples.cs` — Valid, invalid, malformed, missing, null, wrong-type, extra-property JSON samples.
+  - `SingleAttemptSubstitute.cs` — Scriptable test double returning pre-configured attempt outcomes.
+  - `SingleAttemptSubstituteTests.cs` — Tests for the substitute.
 
 ## Testing Package — `src/Cisharpai.Testing/`
 
