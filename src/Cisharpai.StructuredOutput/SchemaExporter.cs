@@ -1,7 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using System.Text.Json.Schema;
-using System.Text.Json.Serialization.Metadata;
+using Cisharpai.StructuredOutput.Generation;
 
 namespace Cisharpai.StructuredOutput;
 
@@ -14,18 +13,6 @@ public static class SchemaExporter
 
     public static JsonNode GetJsonSchema(Type type, JsonSerializerOptions? options = null)
     {
-        options = EnsureResolver(options);
-        return JsonSchemaExporter.GetJsonSchemaAsNode(options, type);
-    }
-
-    private static JsonSerializerOptions EnsureResolver(JsonSerializerOptions? options)
-    {
-        if (options is null)
-            return JsonSerializerOptions.Default;
-
-        var copy = new JsonSerializerOptions(options);
-        if (copy.TypeInfoResolver is null)
-            copy.TypeInfoResolver = new DefaultJsonTypeInfoResolver();
-        return copy;
+        return JsonSchemaGenerator.ExportSchema(type, options);
     }
 }
