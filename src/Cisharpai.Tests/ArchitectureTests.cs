@@ -17,7 +17,8 @@ public class ArchitectureTests
                 typeof(global::Cisharpai.OpenAi.OpenAiChatCompletionClient).Assembly,
                 typeof(global::Cisharpai.Anthropic.AnthropicChatCompletionClient).Assembly,
                 typeof(global::Cisharpai.Azure.AzureOpenAi.AzureOpenAiChatCompletionClient).Assembly,
-                typeof(global::Cisharpai.Cohere.CohereChatCompletionClient).Assembly)
+                typeof(global::Cisharpai.Cohere.CohereChatCompletionClient).Assembly,
+                typeof(global::Cisharpai.StructuredOutput.SchemaExporter).Assembly)
             .Build();
 
     [Test]
@@ -75,6 +76,17 @@ public class ArchitectureTests
             .Should().NotDependOnAny(
                 Types().That().ResideInNamespaceMatching(@"^Cisharpai\.(OpenAi|Anthropic|Cohere)(\..*)?$"))
             .Because("A5: Azure provider is independent of non-Azure providers");
+        ArchRuleAssert.FulfilsRule(Architecture, rule);
+    }
+
+    [Test]
+    public void A6_StructuredOutput_does_not_depend_on_any_provider()
+    {
+        IArchRule rule = Types().That()
+            .ResideInNamespaceMatching(@"^Cisharpai\.StructuredOutput(\..*)?$")
+            .Should().NotDependOnAny(
+                Types().That().ResideInNamespaceMatching(@"^Cisharpai\.(OpenAi|Anthropic|Azure|Cohere)(\..*)?$"))
+            .Because("A6: StructuredOutput is provider-independent; it depends only on Cisharpai core");
         ArchRuleAssert.FulfilsRule(Architecture, rule);
     }
 }

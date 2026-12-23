@@ -2,27 +2,35 @@
 
 Provider-independent JSON Schema export and typed deserialization for structured LLM output.
 
-Uses `System.Text.Json`'s `JsonSchemaExporter` to generate JSON Schemas from .NET types at runtime,
-which can then be passed to any LLM provider's structured output / JSON schema mode.
+Uses `System.Text.Json`'s `JsonSchemaExporter` to generate JSON Schemas from .NET types at runtime.
+The exported schema describes the .NET type faithfully; provider-specific adaptation
+(e.g. OpenAI Structured Outputs strict-mode constraints) is planned for later phases.
 
 ## Target Frameworks
 
 - **.NET 10**: uses the framework-bundled `System.Text.Json` (no extra NuGet dependency).
-- **.NET 8**: references the `System.Text.Json` NuGet package (9.0.x) for `JsonSchemaExporter` support.
+- **.NET 8**: references the `System.Text.Json` 10.0.x NuGet package for `JsonSchemaExporter` support.
 
 ## Quick Start
 
 ```csharp
 using System.Text.Json;
-using System.Text.Json.Schema;
+using System.Text.Json.Nodes;
+using Cisharpai.StructuredOutput;
 
 // Export a JSON Schema from a .NET type
-var options = JsonSerializerOptions.Default;
-var schema = JsonSchemaExporter.GetJsonSchemaAsNode(options, typeof(MyModel));
+var schema = SchemaExporter.GetJsonSchema<MyModel>();
+var schemaJson = schema.ToJsonString();
 
-// Use it with any Cisharpai chat client's JSON output feature
-var jsonOptions = new JsonOutputOptions(
-    Mode: JsonOutputMode.JsonSchema,
-    SchemaName: "my_model",
-    JsonSchema: schema.ToJsonString());
+// The exported schema describes the type for inspection or storage.
+// Provider-specific adaptation (e.g. for strict-mode JSON schema features)
+// will be handled by later integration work.
 ```
+
+## Notes
+
+- `JsonOutputOptions` defaults to `Strict = true`. The raw `SchemaExporter` output
+  may not satisfy all provider strict-mode constraints (e.g. `additionalProperties: false`
+  on every object). Provider-compatible schema transformation is later work.
+- On .NET 8, `SchemaExporter` copies `JsonSerializerOptions` when no `TypeInfoResolver`
+  is set; callers pre-configuring a resolver avoid the copy.
