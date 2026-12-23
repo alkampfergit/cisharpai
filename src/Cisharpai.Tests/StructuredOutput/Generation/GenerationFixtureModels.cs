@@ -69,6 +69,20 @@ public class OpaqueNestedConverter : JsonConverter<OpaqueMember>
     }
 }
 
+public sealed record WrapperWithUnsupported(string Name, UnsupportedConverterRoot Inner);
+
+public sealed record IgnoredOpaqueFixture(
+    string Name,
+    [property: JsonIgnore] OpaqueMember Hidden);
+
+#pragma warning disable S2094
+public class DerivedEnumConverter : JsonStringEnumConverter;
+#pragma warning restore S2094
+
+public sealed record DerivedEnumConverterFixture(
+    string Name,
+    [property: JsonConverter(typeof(DerivedEnumConverter))] Priority Level);
+
 public sealed record UnresolvablePayload(string Data);
 
 public sealed class SchemaWordThrowingResolver : IJsonTypeInfoResolver
