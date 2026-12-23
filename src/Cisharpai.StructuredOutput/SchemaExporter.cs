@@ -23,13 +23,9 @@ public static class SchemaExporter
         if (options is null)
             return JsonSerializerOptions.Default;
 
-        if (options.TypeInfoResolver is not null)
-            return options;
-
-        var copy = new JsonSerializerOptions(options)
-        {
-            TypeInfoResolver = new DefaultJsonTypeInfoResolver()
-        };
+        var copy = new JsonSerializerOptions(options);
+        if (copy.TypeInfoResolver is null)
+            copy.TypeInfoResolver = new DefaultJsonTypeInfoResolver();
         return copy;
     }
 }
