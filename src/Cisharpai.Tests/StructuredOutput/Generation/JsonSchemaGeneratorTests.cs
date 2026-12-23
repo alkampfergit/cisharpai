@@ -424,34 +424,42 @@ public class JsonSchemaGeneratorTests
     }
 
     // ----------------------------------------------------------------
-    // Unsupported converters
+    // Unsupported converters — proactive contract detection
     // ----------------------------------------------------------------
 
     [Test]
-    public void GenerateSchema_UnsupportedConverterAtRoot_ProducesUnconstrainedSchema()
+    public void GenerateSchema_UnsupportedConverterOnProperty_ThrowsWithMemberInfo()
     {
         var generator = CreateGenerator();
-        var schema = generator.GenerateSchema(typeof(UnsupportedConverterRoot), CamelCaseOptions);
 
-        var payloadSchema = schema["properties"]!["payload"]!;
-        Assert.That(IsUnconstrainedSchema(payloadSchema), Is.True,
-            "An unsupported converter produces an unconstrained (true) schema for the affected property");
+        var ex = Assert.Throws<NotSupportedException>(
+            () => generator.GenerateSchema(typeof(UnsupportedConverterRoot), CamelCaseOptions));
+
+        Assert.That(ex!.Message, Does.Contain(nameof(UnsupportedConverterRoot)));
+        Assert.That(ex.Message, Does.Contain("payload").IgnoreCase);
     }
 
     [Test]
-    public void GenerateSchema_UnsupportedConverterOnNestedMember_ProducesUnconstrainedForMember()
+    public void GenerateSchema_OpaqueMember_DirectExport_ThrowsNotSupportedException()
     {
         var generator = CreateGenerator();
-        var schema = generator.GenerateSchema(typeof(HasUnsupportedNestedMember), CamelCaseOptions);
 
-        Assert.That(schema["properties"]!.AsObject().ContainsKey("name"), Is.True,
-            "Normal properties are still generated");
-        Assert.That(schema["properties"]!.AsObject().ContainsKey("nested"), Is.True,
-            "The nested member property still exists in the schema");
+        var ex = Assert.Throws<NotSupportedException>(
+            () => generator.GenerateSchema(typeof(OpaqueMember), CamelCaseOptions));
 
-        var nestedSchema = schema["properties"]!["nested"]!;
-        Assert.That(IsUnconstrainedSchema(nestedSchema), Is.True,
-            "An unsupported converter on a nested member produces an unconstrained (true) schema");
+        Assert.That(ex!.Message, Does.Contain(nameof(OpaqueMember)));
+    }
+
+    [Test]
+    public void GenerateSchema_UnsupportedConverterOnNestedType_ThrowsWithMemberInfo()
+    {
+        var generator = CreateGenerator();
+
+        var ex = Assert.Throws<NotSupportedException>(
+            () => generator.GenerateSchema(typeof(HasUnsupportedNestedMember), CamelCaseOptions));
+
+        Assert.That(ex!.Message, Does.Contain(nameof(HasUnsupportedNestedMember)));
+        Assert.That(ex.Message, Does.Contain("nested").IgnoreCase);
     }
 
     [Test]
@@ -467,6 +475,45 @@ public class JsonSchemaGeneratorTests
         var enumValues = levelSchema["enum"]?.AsArray()
             .Select(n => n?.GetValue<string>()).ToList();
         Assert.That(enumValues, Is.EquivalentTo(new[] { "Low", "Medium", "High", "Critical" }));
+    }
+
+    // ----------------------------------------------------------------
+    // Unrelated failures propagate — not caught as converter errors
+    // ----------------------------------------------------------------
+
+    [Test]
+    public void GenerateSchema_ResolverExceptionMentioningSchema_PropagatesAsIs()
+    {
+        var failingOptions = new JsonSerializerOptions
+        {
+            PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+            TypeInfoResolver = new SchemaWordThrowingResolver(typeof(UnresolvablePayload))
+        };
+
+        var generator = CreateGenerator();
+
+        var ex = Assert.Throws<InvalidOperationException>(
+            () => generator.GenerateSchema(typeof(UnresolvablePayload), failingOptions));
+
+        Assert.That(ex!.Message, Does.Contain("schema"),
+            "The exception message mentions 'schema' — proving we don't incorrectly catch it");
+    }
+
+    [Test]
+    public void GenerateSchema_ResolverExceptionForPropertyType_PropagatesAsIs()
+    {
+        var failingOptions = new JsonSerializerOptions
+        {
+            PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+            TypeInfoResolver = new SchemaWordThrowingResolver(typeof(SharedAddress))
+        };
+
+        var generator = CreateGenerator();
+
+        var ex = Assert.Throws<InvalidOperationException>(
+            () => generator.GenerateSchema(typeof(MultiAddressHolder), failingOptions));
+
+        Assert.That(ex!.Message, Does.Contain("schema"));
     }
 
     // ----------------------------------------------------------------
@@ -487,7 +534,7 @@ public class JsonSchemaGeneratorTests
         var schema2 = generator.GenerateSchema(typeof(FixturePurchaseOrder), CamelCaseOptions);
         var customerProps2 = schema2["properties"]!["customer"]!["properties"]!.AsObject();
 
-        Assert.That(customerProps2.Count, Is.EqualTo(originalPropCount),
+        Assert.That(customerProps2, Has.Count.EqualTo(originalPropCount),
             "Mutating a nested node of a previous export must not affect subsequent exports");
         Assert.That(customerProps2.ContainsKey("injected"), Is.False);
     }
@@ -609,8 +656,8 @@ public class JsonSchemaGeneratorTests
         var generator = CreateGenerator();
         var schema = generator.GenerateSchema(typeof(FixturePurchaseOrder), CamelCaseOptions);
 
-        var additionalProps = schema["additionalProperties"];
-        Assert.That(additionalProps?.GetValue<bool>(), Is.Not.EqualTo(false).Or.Null,
+        var additionalPropsValue = schema["additionalProperties"]?.GetValue<bool>();
+        Assert.That(additionalPropsValue, Is.Null.Or.Not.EqualTo(false),
             "Generator should not impose additionalProperties:false — that is a provider adaptation concern");
     }
 
