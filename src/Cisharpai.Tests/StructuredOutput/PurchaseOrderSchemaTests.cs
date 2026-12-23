@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Text.Json.Serialization.Metadata;
 using Cisharpai.StructuredOutput;
 
 namespace Cisharpai.Tests.StructuredOutput;
@@ -198,6 +199,61 @@ public class PurchaseOrderSchemaTests
 
         Assert.That(schema, Is.Not.Null);
         AssertTypeContains(schema.AsObject(), "object");
+    }
+
+    [Test]
+    public void ExportSchema_CallerOptions_RemainMutable()
+    {
+        var callerOptions = new JsonSerializerOptions
+        {
+            PropertyNamingPolicy = JsonNamingPolicy.CamelCase
+        };
+
+        SchemaExporter.GetJsonSchema<PurchaseOrder>(callerOptions);
+
+        Assert.That(callerOptions.IsReadOnly, Is.False,
+            "Caller-owned JsonSerializerOptions must not be made read-only by SchemaExporter");
+        Assert.DoesNotThrow(() => callerOptions.WriteIndented = true,
+            "Caller should still be able to mutate their options after export");
+    }
+
+    [Test]
+    public void ExportSchema_ConfiguredResolver_IsPreserved()
+    {
+        var resolver = new DefaultJsonTypeInfoResolver();
+        var callerOptions = new JsonSerializerOptions
+        {
+            PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+            TypeInfoResolver = resolver
+        };
+
+        var schema = SchemaExporter.GetJsonSchema<PurchaseOrder>(callerOptions);
+
+        Assert.That(schema, Is.Not.Null);
+        AssertTypeContains(schema.AsObject(), "object");
+        Assert.That(callerOptions.TypeInfoResolver, Is.SameAs(resolver),
+            "Caller's TypeInfoResolver must not be replaced");
+        Assert.That(callerOptions.IsReadOnly, Is.False,
+            "Caller-owned options with a configured resolver must not be made read-only");
+    }
+
+    [Test]
+    public void ExportSchema_ConfiguredResolver_ProducesIdenticalSchema()
+    {
+        var optionsWithoutResolver = new JsonSerializerOptions
+        {
+            PropertyNamingPolicy = JsonNamingPolicy.CamelCase
+        };
+        var optionsWithResolver = new JsonSerializerOptions
+        {
+            PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+            TypeInfoResolver = new DefaultJsonTypeInfoResolver()
+        };
+
+        var schemaWithout = SchemaExporter.GetJsonSchema<PurchaseOrder>(optionsWithoutResolver);
+        var schemaWith = SchemaExporter.GetJsonSchema<PurchaseOrder>(optionsWithResolver);
+
+        Assert.That(schemaWith.ToJsonString(), Is.EqualTo(schemaWithout.ToJsonString()));
     }
 
     private static void AssertTypeContains(JsonObject schemaObj, string expectedType)

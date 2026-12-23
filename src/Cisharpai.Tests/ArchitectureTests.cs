@@ -26,7 +26,7 @@ public class ArchitectureTests
     {
         IArchRule rule = Types().That()
             .ResideInNamespaceMatching(@"^Cisharpai(\..*)?$")
-            .And().DoNotResideInNamespaceMatching(@"^Cisharpai\.(OpenAi|Anthropic|Azure|Cohere|Rag|Testing|Tests)(\..*)?$")
+            .And().DoNotResideInNamespaceMatching(@"^Cisharpai\.(OpenAi|Anthropic|Azure|Cohere|Rag|StructuredOutput|Testing|Tests)(\..*)?$")
             .Should().NotDependOnAny(
                 Types().That().ResideInNamespaceMatching(@"^Cisharpai\.(OpenAi|Anthropic|Azure|Cohere)(\..*)?$"))
             .Because("A1: Core abstractions must not depend on any provider implementation");

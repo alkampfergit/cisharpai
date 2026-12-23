@@ -32,5 +32,6 @@ var schemaJson = schema.ToJsonString();
 - `JsonOutputOptions` defaults to `Strict = true`. The raw `SchemaExporter` output
   may not satisfy all provider strict-mode constraints (e.g. `additionalProperties: false`
   on every object). Provider-compatible schema transformation is later work.
-- On .NET 8, `SchemaExporter` copies `JsonSerializerOptions` when no `TypeInfoResolver`
-  is set; callers pre-configuring a resolver avoid the copy.
+- `SchemaExporter` always copies `JsonSerializerOptions` to prevent the internal
+  `JsonSchemaExporter` from making caller-owned mutable options read-only.
+  When no `TypeInfoResolver` is set, the copy also adds a `DefaultJsonTypeInfoResolver`.
