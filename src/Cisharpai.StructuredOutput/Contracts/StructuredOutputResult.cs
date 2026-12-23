@@ -28,13 +28,29 @@ public sealed record StructuredOutputResult<T>
 
     /// <summary>
     /// Validation diagnostics from the final attempt. Empty on success.
+    /// The collection is snapshotted at construction; later mutations of
+    /// the source do not alter the recorded diagnostics.
     /// </summary>
-    public IReadOnlyList<ValidationDiagnostic> Diagnostics { get; init; } = [];
+    public IReadOnlyList<ValidationDiagnostic> Diagnostics
+    {
+        get => _diagnostics;
+        init => _diagnostics = Snapshot(value);
+    }
+
+    private readonly IReadOnlyList<ValidationDiagnostic> _diagnostics = [];
 
     /// <summary>
     /// All attempts made, in order. At least one entry is always present.
+    /// The collection is snapshotted at construction; later mutations of
+    /// the source do not alter the recorded attempts.
     /// </summary>
-    public IReadOnlyList<StructuredOutputAttempt> Attempts { get; init; } = [];
+    public IReadOnlyList<StructuredOutputAttempt> Attempts
+    {
+        get => _attempts;
+        init => _attempts = Snapshot(value);
+    }
+
+    private readonly IReadOnlyList<StructuredOutputAttempt> _attempts = [];
 
     /// <summary>Total prompt tokens across all attempts.</summary>
     public int PromptTokens { get; init; }
@@ -160,8 +176,12 @@ public sealed record StructuredOutputResult<T>
         };
     }
 
-    private static ReadOnlyCollection<TItem> Snapshot<TItem>(IReadOnlyList<TItem> source)
+    private static IReadOnlyList<TItem> Snapshot<TItem>(IReadOnlyList<TItem> source)
     {
+        if (source.Count == 0)
+            return [];
+        if (source is ReadOnlyCollection<TItem>)
+            return source;
         return new List<TItem>(source).AsReadOnly();
     }
 }

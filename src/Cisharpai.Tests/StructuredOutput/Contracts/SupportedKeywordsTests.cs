@@ -74,4 +74,25 @@ public class SupportedKeywordsTests
         Assert.That(overlap, Is.Empty,
             $"Structural and Annotation overlap: {string.Join(", ", overlap)}");
     }
+
+    [Test]
+    public void Structural_CannotCastToHashSet()
+    {
+        Assert.That(SupportedKeywords.Structural, Is.Not.InstanceOf<HashSet<string>>(),
+            "Structural must not be castable to a mutable HashSet");
+    }
+
+    [Test]
+    public void Annotation_CannotCastToHashSet()
+    {
+        Assert.That(SupportedKeywords.Annotation, Is.Not.InstanceOf<HashSet<string>>(),
+            "Annotation must not be castable to a mutable HashSet");
+    }
+
+    [Test]
+    public void All_CannotCastToHashSet()
+    {
+        Assert.That(SupportedKeywords.All, Is.Not.InstanceOf<HashSet<string>>(),
+            "All must not be castable to a mutable HashSet");
+    }
 }

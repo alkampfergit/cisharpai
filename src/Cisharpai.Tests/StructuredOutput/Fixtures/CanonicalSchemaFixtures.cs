@@ -122,4 +122,85 @@ public static class CanonicalSchemaFixtures
             "additionalProperties": false
         }
         """;
+
+    public const string CancelOrderSchema = """
+        {
+            "type": "object",
+            "properties": {
+                "orderId": { "type": "string" }
+            },
+            "required": ["orderId"],
+            "additionalProperties": false
+        }
+        """;
+
+    /// <summary>
+    /// Root-level tagged choice: a discriminated union where the "action"
+    /// property selects between structurally identical schemas. The
+    /// discriminator tag is the only way to tell LookupOrder from CancelOrder.
+    /// </summary>
+    public const string TaggedRootChoiceSchema = """
+        {
+            "anyOf": [
+                {
+                    "type": "object",
+                    "properties": {
+                        "action": { "const": "lookup" },
+                        "orderId": { "type": "string" }
+                    },
+                    "required": ["action", "orderId"],
+                    "additionalProperties": false
+                },
+                {
+                    "type": "object",
+                    "properties": {
+                        "action": { "const": "cancel" },
+                        "orderId": { "type": "string" }
+                    },
+                    "required": ["action", "orderId"],
+                    "additionalProperties": false
+                }
+            ]
+        }
+        """;
+
+    /// <summary>
+    /// Property-level tagged choice: the "payment" property uses anyOf
+    /// with a discriminator tag ("method") to select between Credit
+    /// and Bank payment shapes.
+    /// </summary>
+    public const string TaggedPropertyChoiceSchema = """
+        {
+            "type": "object",
+            "properties": {
+                "orderId": { "type": "string" },
+                "payment": {
+                    "anyOf": [
+                        {
+                            "type": "object",
+                            "properties": {
+                                "method": { "const": "credit" },
+                                "amount": { "type": "number" },
+                                "cardLast4": { "type": "string" }
+                            },
+                            "required": ["method", "amount", "cardLast4"],
+                            "additionalProperties": false
+                        },
+                        {
+                            "type": "object",
+                            "properties": {
+                                "method": { "const": "bank" },
+                                "amount": { "type": "number" },
+                                "routingNumber": { "type": "string" }
+                            },
+                            "required": ["method", "amount", "routingNumber"],
+                            "additionalProperties": false
+                        }
+                    ]
+                }
+            },
+            "required": ["orderId", "payment"],
+            "additionalProperties": false
+        }
+        """;
 }

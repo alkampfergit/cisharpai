@@ -1,3 +1,5 @@
+using System.Collections.Frozen;
+
 namespace Cisharpai.StructuredOutput.Contracts;
 
 /// <summary>
@@ -11,7 +13,7 @@ public static class SupportedKeywords
     /// <summary>
     /// Structural keywords that affect validation and binding.
     /// </summary>
-    public static IReadOnlySet<string> Structural { get; } = new HashSet<string>(StringComparer.Ordinal)
+    public static IReadOnlySet<string> Structural { get; } = new[]
     {
         "type",
         "properties",
@@ -22,12 +24,12 @@ public static class SupportedKeywords
         "$ref",
         "const",
         "enum"
-    };
+    }.ToFrozenSet(StringComparer.Ordinal);
 
     /// <summary>
     /// Annotation keywords that are preserved but do not affect validation.
     /// </summary>
-    public static IReadOnlySet<string> Annotation { get; } = new HashSet<string>(StringComparer.Ordinal)
+    public static IReadOnlySet<string> Annotation { get; } = new[]
     {
         "title",
         "description",
@@ -37,14 +39,13 @@ public static class SupportedKeywords
         "$comment",
         "definitions",
         "$defs"
-    };
+    }.ToFrozenSet(StringComparer.Ordinal);
 
     /// <summary>
     /// All recognized keywords (structural + annotation).
     /// </summary>
-    public static IReadOnlySet<string> All { get; } = new HashSet<string>(
-        ((HashSet<string>)Structural).Concat((HashSet<string>)Annotation),
-        StringComparer.Ordinal);
+    public static IReadOnlySet<string> All { get; } =
+        Structural.Concat(Annotation).ToFrozenSet(StringComparer.Ordinal);
 
     /// <summary>
     /// Returns true when the keyword is structural and must be validated.
