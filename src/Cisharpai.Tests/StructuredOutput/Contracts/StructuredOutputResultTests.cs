@@ -340,4 +340,106 @@ public class StructuredOutputResultTests
             Assert.That(result.ErrorMessage, Does.Contain("Preflight"));
         });
     }
+
+    // --- Finding 3 (round 2): init accessors snapshot on every construction path ---
+
+    [Test]
+    public void InitAccessor_Diagnostics_SnapshotsMutableList()
+    {
+        var mutableDiag = new List<ValidationDiagnostic>
+        {
+            new("/path", "error", Keyword: "type")
+        };
+
+        var result = new StructuredOutputResult<LookupOrder>
+        {
+            IsSuccess = false,
+            Outcome = AttemptOutcome.SchemaMismatch,
+            EffectiveMode = SchemaEnforcement.JsonMode,
+            Diagnostics = mutableDiag
+        };
+
+        mutableDiag.Add(new ValidationDiagnostic("/other", "added later"));
+
+        Assert.That(result.Diagnostics, Has.Count.EqualTo(1),
+            "Init accessor must snapshot the diagnostics list");
+    }
+
+    [Test]
+    public void InitAccessor_Attempts_SnapshotsMutableList()
+    {
+        var mutableAttempts = new List<StructuredOutputAttempt>
+        {
+            new()
+            {
+                Outcome = AttemptOutcome.Success,
+                EffectiveMode = SchemaEnforcement.Strict,
+                PromptTokens = 10,
+                CompletionTokens = 20
+            }
+        };
+
+        var result = new StructuredOutputResult<LookupOrder>
+        {
+            IsSuccess = true,
+            Outcome = AttemptOutcome.Success,
+            EffectiveMode = SchemaEnforcement.Strict,
+            Attempts = mutableAttempts
+        };
+
+        mutableAttempts.Add(new StructuredOutputAttempt
+        {
+            Outcome = AttemptOutcome.SchemaMismatch,
+            EffectiveMode = SchemaEnforcement.Strict,
+            PromptTokens = 5,
+            CompletionTokens = 5
+        });
+
+        Assert.That(result.Attempts, Has.Count.EqualTo(1),
+            "Init accessor must snapshot the attempts list");
+    }
+
+    [Test]
+    public void WithExpression_Diagnostics_SnapshotsMutableList()
+    {
+        var original = StructuredOutputResult<LookupOrder>.Successful(
+            new LookupOrder("42"),
+            SchemaEnforcement.Strict,
+            new StructuredOutputAttempt
+            {
+                Outcome = AttemptOutcome.Success,
+                EffectiveMode = SchemaEnforcement.Strict,
+                PromptTokens = 10,
+                CompletionTokens = 20
+            });
+
+        var mutableDiag = new List<ValidationDiagnostic>
+        {
+            new("/test", "via with-expression")
+        };
+
+        var copy = original with { Diagnostics = mutableDiag };
+        mutableDiag.Clear();
+
+        Assert.That(copy.Diagnostics, Has.Count.EqualTo(1),
+            "with-expression must trigger the snapshotting init accessor");
+    }
+
+    [Test]
+    public void SingleAttemptFactory_Attempts_CannotCastToMutableList()
+    {
+        var result = StructuredOutputResult<LookupOrder>.Successful(
+            new LookupOrder("42"),
+            SchemaEnforcement.Strict,
+            new StructuredOutputAttempt
+            {
+                Outcome = AttemptOutcome.Success,
+                EffectiveMode = SchemaEnforcement.Strict,
+                PromptTokens = 10,
+                CompletionTokens = 20
+            });
+
+        Assert.That(result.Attempts, Is.Not.InstanceOf<List<StructuredOutputAttempt>>(),
+            "Single-attempt factory must not expose a mutable List<T>");
+    }
 }

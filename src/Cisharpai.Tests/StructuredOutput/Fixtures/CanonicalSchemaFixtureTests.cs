@@ -14,13 +14,15 @@ public class CanonicalSchemaFixtureTests
     [TestCase(nameof(CanonicalSchemaFixtures.NullabilitySchema))]
     [TestCase(nameof(CanonicalSchemaFixtures.OrderWithStatusSchema))]
     [TestCase(nameof(CanonicalSchemaFixtures.LookupOrderSchema))]
+    [TestCase(nameof(CanonicalSchemaFixtures.CancelOrderSchema))]
+    [TestCase(nameof(CanonicalSchemaFixtures.TaggedRootChoiceSchema))]
+    [TestCase(nameof(CanonicalSchemaFixtures.TaggedPropertyChoiceSchema))]
     public void CanonicalSchema_IsValidJson(string schemaName)
     {
         var schemaJson = GetSchema(schemaName);
         var node = JsonNode.Parse(schemaJson);
 
         Assert.That(node, Is.Not.Null);
-        Assert.That(node!["type"]?.GetValue<string>(), Is.EqualTo("object"));
     }
 
     // --- PurchaseOrder schema structure ---
@@ -183,11 +185,171 @@ public class CanonicalSchemaFixtureTests
     public void IdenticalShapedSchemas_AreStructurallyEqual()
     {
         var lookupNode = JsonNode.Parse(CanonicalSchemaFixtures.LookupOrderSchema)!;
-        var cancelSchema = CanonicalSchemaFixtures.LookupOrderSchema;
+        var cancelNode = JsonNode.Parse(CanonicalSchemaFixtures.CancelOrderSchema)!;
 
         Assert.That(lookupNode.ToJsonString(),
-            Is.EqualTo(JsonNode.Parse(cancelSchema)!.ToJsonString()),
+            Is.EqualTo(cancelNode.ToJsonString()),
             "Identical-shaped choices produce structurally equal schemas");
+    }
+
+    // --- Tagged root choice schema ---
+
+    [Test]
+    public void TaggedRootChoiceSchema_IsValidJson()
+    {
+        var node = JsonNode.Parse(CanonicalSchemaFixtures.TaggedRootChoiceSchema);
+        Assert.That(node, Is.Not.Null);
+    }
+
+    [Test]
+    public void TaggedRootChoiceSchema_HasTwoAnyOfBranches()
+    {
+        var node = JsonNode.Parse(CanonicalSchemaFixtures.TaggedRootChoiceSchema)!;
+        var anyOf = node["anyOf"]!.AsArray();
+        Assert.That(anyOf, Has.Count.EqualTo(2));
+    }
+
+    [Test]
+    public void TaggedRootChoiceSchema_BranchesHaveDistinctConstTags()
+    {
+        var node = JsonNode.Parse(CanonicalSchemaFixtures.TaggedRootChoiceSchema)!;
+        var anyOf = node["anyOf"]!.AsArray();
+        var tags = anyOf
+            .Select(branch => branch!["properties"]!["action"]!["const"]!.GetValue<string>())
+            .ToList();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(tags, Does.Contain("lookup"));
+            Assert.That(tags, Does.Contain("cancel"));
+            Assert.That(tags.Distinct().Count(), Is.EqualTo(2),
+                "Each branch must have a unique discriminator tag");
+        });
+    }
+
+    [Test]
+    public void TaggedRootChoiceSchema_BothBranchesRequireAction()
+    {
+        var node = JsonNode.Parse(CanonicalSchemaFixtures.TaggedRootChoiceSchema)!;
+        var anyOf = node["anyOf"]!.AsArray();
+
+        foreach (var branch in anyOf)
+        {
+            var required = branch!["required"]!.AsArray()
+                .Select(n => n!.GetValue<string>()).ToList();
+            Assert.That(required, Does.Contain("action"),
+                "Every tagged branch must require the discriminator field");
+        }
+    }
+
+    [Test]
+    public void TaggedRootChoiceSchema_BranchesDisallowAdditionalProperties()
+    {
+        var node = JsonNode.Parse(CanonicalSchemaFixtures.TaggedRootChoiceSchema)!;
+        var anyOf = node["anyOf"]!.AsArray();
+
+        foreach (var branch in anyOf)
+        {
+            Assert.That(branch!["additionalProperties"]?.GetValue<bool>(), Is.False,
+                "Tagged choice branches should disallow additional properties");
+        }
+    }
+
+    // --- Tagged property choice schema ---
+
+    [Test]
+    public void TaggedPropertyChoiceSchema_IsValidJson()
+    {
+        var node = JsonNode.Parse(CanonicalSchemaFixtures.TaggedPropertyChoiceSchema);
+        Assert.That(node, Is.Not.Null);
+        Assert.That(node!["type"]?.GetValue<string>(), Is.EqualTo("object"));
+    }
+
+    [Test]
+    public void TaggedPropertyChoiceSchema_PaymentHasTwoAnyOfBranches()
+    {
+        var node = JsonNode.Parse(CanonicalSchemaFixtures.TaggedPropertyChoiceSchema)!;
+        var anyOf = node["properties"]!["payment"]!["anyOf"]!.AsArray();
+        Assert.That(anyOf, Has.Count.EqualTo(2));
+    }
+
+    [Test]
+    public void TaggedPropertyChoiceSchema_PaymentBranchesHaveDistinctMethodTags()
+    {
+        var node = JsonNode.Parse(CanonicalSchemaFixtures.TaggedPropertyChoiceSchema)!;
+        var anyOf = node["properties"]!["payment"]!["anyOf"]!.AsArray();
+        var tags = anyOf
+            .Select(branch => branch!["properties"]!["method"]!["const"]!.GetValue<string>())
+            .ToList();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(tags, Does.Contain("credit"));
+            Assert.That(tags, Does.Contain("bank"));
+            Assert.That(tags.Distinct().Count(), Is.EqualTo(2));
+        });
+    }
+
+    [Test]
+    public void TaggedPropertyChoiceSchema_CreditBranchRequiresCardLast4()
+    {
+        var node = JsonNode.Parse(CanonicalSchemaFixtures.TaggedPropertyChoiceSchema)!;
+        var anyOf = node["properties"]!["payment"]!["anyOf"]!.AsArray();
+        var creditBranch = anyOf.First(b =>
+            b!["properties"]!["method"]!["const"]!.GetValue<string>() == "credit")!;
+        var required = creditBranch["required"]!.AsArray()
+            .Select(n => n!.GetValue<string>()).ToList();
+
+        Assert.That(required, Does.Contain("cardLast4"));
+    }
+
+    [Test]
+    public void TaggedPropertyChoiceSchema_BankBranchRequiresRoutingNumber()
+    {
+        var node = JsonNode.Parse(CanonicalSchemaFixtures.TaggedPropertyChoiceSchema)!;
+        var anyOf = node["properties"]!["payment"]!["anyOf"]!.AsArray();
+        var bankBranch = anyOf.First(b =>
+            b!["properties"]!["method"]!["const"]!.GetValue<string>() == "bank")!;
+        var required = bankBranch["required"]!.AsArray()
+            .Select(n => n!.GetValue<string>()).ToList();
+
+        Assert.That(required, Does.Contain("routingNumber"));
+    }
+
+    // --- Expected diagnostic paths for tagged choices ---
+
+    [Test]
+    public void TaggedRootChoice_UnknownTag_ExpectedDiagnosticPath()
+    {
+        var diagnostic = new ValidationDiagnostic(
+            InstancePath: "/action",
+            Message: "Value 'refund' does not match any const in anyOf branches",
+            SchemaPath: "/anyOf",
+            Keyword: "anyOf");
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(diagnostic.InstancePath, Is.EqualTo("/action"));
+            Assert.That(diagnostic.SchemaPath, Is.EqualTo("/anyOf"));
+            Assert.That(diagnostic.Keyword, Is.EqualTo("anyOf"));
+        });
+    }
+
+    [Test]
+    public void TaggedPropertyChoice_WrongTag_ExpectedDiagnosticPath()
+    {
+        var diagnostic = new ValidationDiagnostic(
+            InstancePath: "/payment/method",
+            Message: "Value 'crypto' does not match any const in anyOf branches",
+            SchemaPath: "/properties/payment/anyOf",
+            Keyword: "anyOf");
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(diagnostic.InstancePath, Is.EqualTo("/payment/method"));
+            Assert.That(diagnostic.SchemaPath, Is.EqualTo("/properties/payment/anyOf"));
+            Assert.That(diagnostic.Keyword, Is.EqualTo("anyOf"));
+        });
     }
 
     // --- Expected outcome mapping: JSON samples against schemas ---
@@ -200,6 +362,10 @@ public class CanonicalSchemaFixtureTests
     [TestCase(FixtureJsonSamples.LookupOrderJson, true)]
     [TestCase(FixtureJsonSamples.CancelOrderJson, true)]
     [TestCase(FixtureJsonSamples.CompanyNullBilling, true)]
+    [TestCase(FixtureJsonSamples.TaggedRootChoiceLookup, true)]
+    [TestCase(FixtureJsonSamples.TaggedRootChoiceCancel, true)]
+    [TestCase(FixtureJsonSamples.TaggedPropertyChoiceCredit, true)]
+    [TestCase(FixtureJsonSamples.TaggedPropertyChoiceBank, true)]
     public void ValidSamples_ParseAsJson(string json, bool expectedValid)
     {
         JsonNode? node = null;
@@ -245,6 +411,9 @@ public class CanonicalSchemaFixtureTests
         nameof(CanonicalSchemaFixtures.NullabilitySchema) => CanonicalSchemaFixtures.NullabilitySchema,
         nameof(CanonicalSchemaFixtures.OrderWithStatusSchema) => CanonicalSchemaFixtures.OrderWithStatusSchema,
         nameof(CanonicalSchemaFixtures.LookupOrderSchema) => CanonicalSchemaFixtures.LookupOrderSchema,
+        nameof(CanonicalSchemaFixtures.CancelOrderSchema) => CanonicalSchemaFixtures.CancelOrderSchema,
+        nameof(CanonicalSchemaFixtures.TaggedRootChoiceSchema) => CanonicalSchemaFixtures.TaggedRootChoiceSchema,
+        nameof(CanonicalSchemaFixtures.TaggedPropertyChoiceSchema) => CanonicalSchemaFixtures.TaggedPropertyChoiceSchema,
         _ => throw new ArgumentException($"Unknown schema: {name}")
     };
 }

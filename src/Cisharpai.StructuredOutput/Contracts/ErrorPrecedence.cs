@@ -18,6 +18,9 @@ public static class ErrorPrecedence
         AttemptOutcome.BindingFailure
     ];
 
+    private static readonly IReadOnlyList<AttemptOutcome> ReadOnlyOrder =
+        Array.AsReadOnly(Order);
+
     /// <summary>
     /// Returns the higher-priority outcome of the two.
     /// <see cref="AttemptOutcome.Success"/> has the lowest priority.
@@ -49,7 +52,7 @@ public static class ErrorPrecedence
     /// <summary>
     /// Returns the precedence order: lower index means higher priority.
     /// </summary>
-    public static IReadOnlyList<AttemptOutcome> GetPrecedenceOrder() => Order;
+    public static IReadOnlyList<AttemptOutcome> GetPrecedenceOrder() => ReadOnlyOrder;
 
     private static int PriorityOf(AttemptOutcome outcome) =>
         Array.IndexOf(Order, outcome) is var idx and >= 0 ? idx : int.MaxValue;

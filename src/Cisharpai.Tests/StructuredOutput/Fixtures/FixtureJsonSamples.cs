@@ -171,6 +171,57 @@ public static class FixtureJsonSamples
         { "orderId": "ORD-101", "status": "Returned" }
         """;
 
+    // ---- Tagged root choice: lookup ----
+    public const string TaggedRootChoiceLookup = """
+        { "action": "lookup", "orderId": "42" }
+        """;
+
+    // ---- Tagged root choice: cancel ----
+    public const string TaggedRootChoiceCancel = """
+        { "action": "cancel", "orderId": "42" }
+        """;
+
+    // ---- Tagged root choice: unknown tag ----
+    public const string TaggedRootChoiceUnknownTag = """
+        { "action": "refund", "orderId": "42" }
+        """;
+
+    // ---- Tagged property choice: credit payment ----
+    public const string TaggedPropertyChoiceCredit = """
+        {
+            "orderId": "ORD-200",
+            "payment": {
+                "method": "credit",
+                "amount": 99.99,
+                "cardLast4": "1234"
+            }
+        }
+        """;
+
+    // ---- Tagged property choice: bank payment ----
+    public const string TaggedPropertyChoiceBank = """
+        {
+            "orderId": "ORD-201",
+            "payment": {
+                "method": "bank",
+                "amount": 150.00,
+                "routingNumber": "021000021"
+            }
+        }
+        """;
+
+    // ---- Tagged property choice: wrong discriminator ----
+    public const string TaggedPropertyChoiceWrongTag = """
+        {
+            "orderId": "ORD-202",
+            "payment": {
+                "method": "crypto",
+                "amount": 50.00,
+                "walletAddress": "0xABC"
+            }
+        }
+        """;
+
     // ---- Provider refusal (simulated raw response) ----
     public const string RefusalResponse = """
         {

@@ -111,4 +111,21 @@ public class ErrorPrecedenceTests
         var order = ErrorPrecedence.GetPrecedenceOrder();
         Assert.That(order[^1], Is.EqualTo(AttemptOutcome.BindingFailure));
     }
+
+    [Test]
+    public void GetPrecedenceOrder_IsImmutable_CannotCastToArray()
+    {
+        var order = ErrorPrecedence.GetPrecedenceOrder();
+        Assert.That(order, Is.Not.InstanceOf<AttemptOutcome[]>(),
+            "GetPrecedenceOrder must not expose the backing array");
+    }
+
+    [Test]
+    public void GetPrecedenceOrder_ReturnsSameInstanceEachCall()
+    {
+        var first = ErrorPrecedence.GetPrecedenceOrder();
+        var second = ErrorPrecedence.GetPrecedenceOrder();
+        Assert.That(ReferenceEquals(first, second), Is.True,
+            "Should return the same read-only wrapper each time");
+    }
 }
