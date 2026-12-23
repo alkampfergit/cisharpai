@@ -121,6 +121,6 @@
     "project": "Cisharpai.Tests",
     "package": "TngTech.ArchUnitNET.NUnit",
     "filePattern": "Architecture*Tests.cs",
-    "requiredRuleIds": ["A1", "A2", "A3", "A4", "A5"]
+    "requiredRuleIds": ["A1", "A2", "A3", "A4", "A5", "A6"]
   }
 }

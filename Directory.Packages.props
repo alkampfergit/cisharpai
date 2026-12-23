@@ -45,7 +45,7 @@
     <PackageVersion Include="Microsoft.ML.Tokenizers.Data.Cl100kBase" Version="2.0.0" />
 
     <!-- Structured output (net8.0 only; net10.0 uses the framework-bundled System.Text.Json) -->
-    <PackageVersion Include="System.Text.Json" Version="9.0.23" />
+    <PackageVersion Include="System.Text.Json" Version="10.0.16" />
 
     <!-- Console application -->
     <PackageVersion Include="Spectre.Console" Version="0.50.0" />
