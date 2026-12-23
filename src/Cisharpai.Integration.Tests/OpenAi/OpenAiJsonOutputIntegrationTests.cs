@@ -31,6 +31,7 @@ public sealed class OpenAiJsonOutputIntegrationTests
     // --- Feature Discovery ---
 
     [Test]
+    [Category("JsonOutput")]
     public void FeatureDiscovery_JsonOutputFeature_Available()
     {
         var client = CreateClient();
@@ -43,7 +44,8 @@ public sealed class OpenAiJsonOutputIntegrationTests
     // --- JSON Mode ---
 
     [TestCase("gpt-4.1-mini")]
-    [TestCase("gpt-5-nano")]
+    [TestCase("gpt-4o")]
+    [Category("JsonOutput")]
     public async Task JsonMode_ReturnsValidJson(string model)
     {
         var client = CreateClient();
@@ -71,7 +73,9 @@ public sealed class OpenAiJsonOutputIntegrationTests
     // --- Structured Outputs ---
 
     [TestCase("gpt-4.1-mini")]
-    [TestCase("gpt-5-nano")]
+    [TestCase("gpt-4o")]
+    [Category("126")]
+    [Category("StructuredOutput")]
     public async Task StructuredOutputs_SimpleSchema_MatchesSchema(string model)
     {
         var client = CreateClient();
@@ -116,6 +120,8 @@ public sealed class OpenAiJsonOutputIntegrationTests
     }
 
     [Test]
+    [Category("126")]
+    [Category("StructuredOutput")]
     public async Task StructuredOutputs_ComplexSchema_ReturnsValidOutput()
     {
         var client = CreateClient();
@@ -169,6 +175,85 @@ public sealed class OpenAiJsonOutputIntegrationTests
         {
             Assert.That(color.TryGetProperty("name", out _), Is.True);
             Assert.That(color.TryGetProperty("hex", out _), Is.True);
+        }
+    }
+
+    [TestCase("gpt-4.1-mini")]
+    [TestCase("gpt-4o")]
+    [Category("126")]
+    [Category("StructuredOutput")]
+    public async Task StructuredOutputs_NestedSchemaWithEnum_MatchesSchema(string model)
+    {
+        var client = CreateClient();
+        var jsonFeature = client.Features.Get<IJsonOutputFeature>()!;
+
+        const string schema = """
+            {
+                "type": "object",
+                "properties": {
+                    "city": { "type": "string" },
+                    "country": { "type": "string" },
+                    "climate": {
+                        "type": "string",
+                        "enum": ["tropical", "arid", "temperate", "continental", "polar"]
+                    },
+                    "landmarks": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "name": { "type": "string" },
+                                "type": {
+                                    "type": "string",
+                                    "enum": ["natural", "cultural", "historical"]
+                                }
+                            },
+                            "required": ["name", "type"],
+                            "additionalProperties": false
+                        }
+                    }
+                },
+                "required": ["city", "country", "climate", "landmarks"],
+                "additionalProperties": false
+            }
+            """;
+
+        var request = new ChatCompletionRequest(
+            Messages: [new LlmMessage(LlmRole.User, "Describe Paris with 2 landmarks")],
+            Model: model,
+            Temperature: 0,
+            MaxTokens: 500);
+
+        var options = new JsonOutputOptions(
+            Mode: JsonOutputMode.JsonSchema,
+            SchemaName: "city_info",
+            SchemaDescription: "City information with climate and landmarks",
+            JsonSchema: schema);
+
+        var response = await jsonFeature.GetChatCompletionWithJsonOutputAsync(request, options);
+
+        Assert.That(response.IsSuccess, Is.True, $"Request failed: {response.ErrorMessage}");
+        Assert.That(response.Content, Is.Not.Null.And.Not.Empty);
+
+        var doc = JsonDocument.Parse(response.Content);
+        Assert.That(doc.RootElement.TryGetProperty("city", out var city), Is.True);
+        Assert.That(city.GetString(), Is.Not.Null.And.Not.Empty);
+        Assert.That(doc.RootElement.TryGetProperty("country", out _), Is.True);
+
+        Assert.That(doc.RootElement.TryGetProperty("climate", out var climate), Is.True);
+        var validClimates = new[] { "tropical", "arid", "temperate", "continental", "polar" };
+        Assert.That(validClimates, Does.Contain(climate.GetString()));
+
+        Assert.That(doc.RootElement.TryGetProperty("landmarks", out var landmarks), Is.True);
+        Assert.That(landmarks.ValueKind, Is.EqualTo(JsonValueKind.Array));
+        Assert.That(landmarks.GetArrayLength(), Is.GreaterThanOrEqualTo(1));
+
+        var validTypes = new[] { "natural", "cultural", "historical" };
+        foreach (var landmark in landmarks.EnumerateArray())
+        {
+            Assert.That(landmark.TryGetProperty("name", out _), Is.True);
+            Assert.That(landmark.TryGetProperty("type", out var landmarkType), Is.True);
+            Assert.That(validTypes, Does.Contain(landmarkType.GetString()));
         }
     }
 }

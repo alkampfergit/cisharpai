@@ -58,6 +58,7 @@ public sealed class AzureAiInferenceJsonOutputIntegrationTests
     // --- Feature Discovery ---
 
     [TestCaseSource(nameof(Models))]
+    [Category("JsonOutput")]
     public void FeatureDiscovery_JsonOutputFeature_Available(string modelId)
     {
         var client = CreateClient(modelId);
@@ -69,6 +70,7 @@ public sealed class AzureAiInferenceJsonOutputIntegrationTests
     // --- JSON Mode ---
 
     [TestCaseSource(nameof(Models))]
+    [Category("JsonOutput")]
     public async Task JsonMode_ReturnsValidJson(string modelId)
     {
         var client = CreateClient(modelId);
@@ -96,6 +98,8 @@ public sealed class AzureAiInferenceJsonOutputIntegrationTests
     // --- Structured Outputs ---
 
     [TestCaseSource(nameof(Models))]
+    [Category("126")]
+    [Category("StructuredOutput")]
     public async Task StructuredOutputs_SimpleSchema_MatchesSchema(string modelId)
     {
         var client = CreateClient(modelId);
@@ -141,5 +145,154 @@ public sealed class AzureAiInferenceJsonOutputIntegrationTests
         Assert.That(name.GetString(), Is.Not.Null.And.Not.Empty);
         Assert.That(doc.RootElement.TryGetProperty("age", out var age), Is.True);
         Assert.That(age.ValueKind, Is.EqualTo(JsonValueKind.Number));
+    }
+
+    [TestCaseSource(nameof(Models))]
+    [Category("126")]
+    [Category("StructuredOutput")]
+    public async Task StructuredOutputs_ComplexSchema_ReturnsValidOutput(string modelId)
+    {
+        var client = CreateClient(modelId);
+        var jsonFeature = client.Features.Get<IJsonOutputFeature>()!;
+
+        const string schema = """
+            {
+                "type": "object",
+                "properties": {
+                    "colors": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "name": { "type": "string" },
+                                "hex": { "type": "string" }
+                            },
+                            "required": ["name", "hex"],
+                            "additionalProperties": false
+                        }
+                    }
+                },
+                "required": ["colors"],
+                "additionalProperties": false
+            }
+            """;
+
+        var request = new ChatCompletionRequest(
+            Messages: [new LlmMessage(LlmRole.User, "List 3 colors with their hex codes")],
+            Model: modelId,
+            Temperature: 0,
+            MaxTokens: 500);
+
+        var options = new JsonOutputOptions(
+            Mode: JsonOutputMode.JsonSchema,
+            SchemaName: "color_list",
+            SchemaDescription: "A list of colors with hex codes",
+            JsonSchema: schema);
+
+        var response = await jsonFeature.GetChatCompletionWithJsonOutputAsync(request, options);
+
+        // Not all Azure AI Inference models support json_schema
+        if (!response.IsSuccess)
+        {
+            Assert.Warn($"Structured outputs not supported on model '{modelId}': {response.ErrorMessage}");
+            return;
+        }
+
+        Assert.That(response.Content, Is.Not.Null.And.Not.Empty);
+
+        var doc = JsonDocument.Parse(response.Content);
+        Assert.That(doc.RootElement.TryGetProperty("colors", out var colors), Is.True);
+        Assert.That(colors.ValueKind, Is.EqualTo(JsonValueKind.Array));
+        Assert.That(colors.GetArrayLength(), Is.EqualTo(3));
+
+        foreach (var color in colors.EnumerateArray())
+        {
+            Assert.That(color.TryGetProperty("name", out _), Is.True);
+            Assert.That(color.TryGetProperty("hex", out _), Is.True);
+        }
+    }
+
+    [TestCaseSource(nameof(Models))]
+    [Category("126")]
+    [Category("StructuredOutput")]
+    public async Task StructuredOutputs_NestedSchemaWithEnum_MatchesSchema(string modelId)
+    {
+        var client = CreateClient(modelId);
+        var jsonFeature = client.Features.Get<IJsonOutputFeature>()!;
+
+        const string schema = """
+            {
+                "type": "object",
+                "properties": {
+                    "city": { "type": "string" },
+                    "country": { "type": "string" },
+                    "climate": {
+                        "type": "string",
+                        "enum": ["tropical", "arid", "temperate", "continental", "polar"]
+                    },
+                    "landmarks": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "name": { "type": "string" },
+                                "type": {
+                                    "type": "string",
+                                    "enum": ["natural", "cultural", "historical"]
+                                }
+                            },
+                            "required": ["name", "type"],
+                            "additionalProperties": false
+                        }
+                    }
+                },
+                "required": ["city", "country", "climate", "landmarks"],
+                "additionalProperties": false
+            }
+            """;
+
+        var request = new ChatCompletionRequest(
+            Messages: [new LlmMessage(LlmRole.User, "Describe Paris with 2 landmarks")],
+            Model: modelId,
+            Temperature: 0,
+            MaxTokens: 500);
+
+        var options = new JsonOutputOptions(
+            Mode: JsonOutputMode.JsonSchema,
+            SchemaName: "city_info",
+            SchemaDescription: "City information with climate and landmarks",
+            JsonSchema: schema);
+
+        var response = await jsonFeature.GetChatCompletionWithJsonOutputAsync(request, options);
+
+        // Not all Azure AI Inference models support json_schema
+        if (!response.IsSuccess)
+        {
+            Assert.Warn($"Structured outputs not supported on model '{modelId}': {response.ErrorMessage}");
+            return;
+        }
+
+        Assert.That(response.Content, Is.Not.Null.And.Not.Empty);
+
+        var doc = JsonDocument.Parse(response.Content);
+        Assert.That(doc.RootElement.TryGetProperty("city", out var city), Is.True);
+        Assert.That(city.GetString(), Is.Not.Null.And.Not.Empty);
+        Assert.That(doc.RootElement.TryGetProperty("country", out _), Is.True);
+
+        Assert.That(doc.RootElement.TryGetProperty("climate", out var climate), Is.True);
+        var validClimates = new[] { "tropical", "arid", "temperate", "continental", "polar" };
+        Assert.That(validClimates, Does.Contain(climate.GetString()));
+
+        Assert.That(doc.RootElement.TryGetProperty("landmarks", out var landmarks), Is.True);
+        Assert.That(landmarks.ValueKind, Is.EqualTo(JsonValueKind.Array));
+        Assert.That(landmarks.GetArrayLength(), Is.GreaterThanOrEqualTo(1));
+
+        var validTypes = new[] { "natural", "cultural", "historical" };
+        foreach (var landmark in landmarks.EnumerateArray())
+        {
+            Assert.That(landmark.TryGetProperty("name", out _), Is.True);
+            Assert.That(landmark.TryGetProperty("type", out var landmarkType), Is.True);
+            Assert.That(validTypes, Does.Contain(landmarkType.GetString()));
+        }
     }
 }

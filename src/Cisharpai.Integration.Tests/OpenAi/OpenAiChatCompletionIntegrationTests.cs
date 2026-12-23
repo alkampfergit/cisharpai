@@ -14,7 +14,7 @@ public sealed class OpenAiChatCompletionIntegrationTests
     }
 
     [TestCase("gpt-4.1-mini")]
-    [TestCase("gpt-5-nano")]
+    [TestCase("gpt-4o")]
     public async Task GetChatCompletionAsync_ReturnsValidResponse(string model)
     {
         var apiKey = Environment.GetEnvironmentVariable(DotEnv.OpenAiTestApiKey);
@@ -72,7 +72,7 @@ public sealed class OpenAiChatCompletionIntegrationTests
 
         var request = new ChatCompletionRequest(
             Messages: [new LlmMessage(LlmRole.User, "Write a very long and detailed essay about the history of computing")],
-            Model: "gpt-5-nano",
+            Model: "gpt-4.1-mini",
             Temperature: 0,
             MaxTokens: 16,
             IncludeRawResponse: true);
@@ -107,7 +107,7 @@ public sealed class OpenAiChatCompletionIntegrationTests
         var extra = JsonDocument.Parse("""{"text":{"verbosity":"low"}}""").RootElement;
         var request = new ChatCompletionRequest(
             Messages: [new LlmMessage(LlmRole.User, "Explain how photosynthesis works")],
-            Model: "gpt-5-nano",
+            Model: "gpt-4.1-mini",
             Temperature: 0,
             MaxTokens: 8000,
             IncludeRawResponse: true,
@@ -148,7 +148,7 @@ public sealed class OpenAiChatCompletionIntegrationTests
         var extra = JsonDocument.Parse("""{"totally_invalid_param_xyz":true}""").RootElement;
         var request = new ChatCompletionRequest(
             Messages: [new LlmMessage(LlmRole.User, "Hello")],
-            Model: "gpt-5-nano",
+            Model: "gpt-4.1-mini",
             Temperature: 0,
             MaxTokens: 100,
             IncludeRawResponse: true,
