@@ -60,7 +60,7 @@ public sealed class SingleAttemptSubstitute
                 Model: "test-model",
                 PromptTokens: promptTokens,
                 CompletionTokens: completionTokens,
-                IsSuccess: outcome == AttemptOutcome.Success,
+                IsSuccess: true,
                 ErrorMessage: errorMessage,
                 Refusal: refusal);
 

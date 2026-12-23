@@ -89,6 +89,40 @@ public class FixtureModelTests
     }
 
     [Test]
+    public void NullabilityFixture_OptionalOmitted_Deserializes()
+    {
+        var result = JsonSerializer.Deserialize<NullabilityFixture>(
+            FixtureJsonSamples.NullabilityOptionalOmitted, CamelCase);
+
+        Assert.That(result, Is.Not.Null);
+        Assert.Multiple(() =>
+        {
+            Assert.That(result!.Required, Is.EqualTo("value"));
+            Assert.That(result.RequiredNullable, Is.Null);
+            Assert.That(result.Count, Is.EqualTo(5));
+            Assert.That(result.OptionalCount, Is.Null,
+                "Omitted optional field should default to null");
+        });
+    }
+
+    [Test]
+    public void NullabilityFixture_MissingRequired_DeserializesWithDefaults()
+    {
+        var result = JsonSerializer.Deserialize<NullabilityFixture>(
+            FixtureJsonSamples.NullabilityMissingRequired, CamelCase);
+
+        Assert.That(result, Is.Not.Null);
+        Assert.Multiple(() =>
+        {
+            Assert.That(result!.Required, Is.Null,
+                "STJ fills missing constructor params with defaults — schema validation must catch this");
+            Assert.That(result.RequiredNullable, Is.Null);
+            Assert.That(result.Count, Is.EqualTo(5));
+            Assert.That(result.OptionalCount, Is.Null);
+        });
+    }
+
+    [Test]
     public void NullabilityFixture_SchemaDistinguishesNullability()
     {
         var schema = SchemaExporter.GetJsonSchema<NullabilityFixture>(CamelCase);

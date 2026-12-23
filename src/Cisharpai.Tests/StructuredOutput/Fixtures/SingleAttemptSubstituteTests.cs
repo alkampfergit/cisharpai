@@ -127,4 +127,60 @@ public class SingleAttemptSubstituteTests
             Assert.That(attempt.CompletionTokens, Is.EqualTo(200));
         });
     }
+
+    // --- Finding 5: non-provider failures have successful source responses ---
+
+    [TestCase(AttemptOutcome.SchemaMismatch)]
+    [TestCase(AttemptOutcome.JsonSyntaxError)]
+    [TestCase(AttemptOutcome.BindingFailure)]
+    [TestCase(AttemptOutcome.Refusal)]
+    [TestCase(AttemptOutcome.IncompleteResponse)]
+    public void NonProviderFailure_SourceResponseIsSuccessful(AttemptOutcome outcome)
+    {
+        var sub = new SingleAttemptSubstitute()
+            .ReturnsFailure(outcome, rawJson: "{}");
+
+        var attempt = sub.Execute();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(attempt.SourceResponse, Is.Not.Null);
+            Assert.That(attempt.SourceResponse!.IsSuccess, Is.True,
+                $"Source response for {outcome} should be successful — the provider returned a response");
+        });
+    }
+
+    [Test]
+    public void ProviderFailure_SourceResponseIsNotSuccessful()
+    {
+        var sub = new SingleAttemptSubstitute()
+            .ReturnsFailure(AttemptOutcome.ProviderFailure, errorMessage: "Rate limited");
+
+        var attempt = sub.Execute();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(attempt.SourceResponse, Is.Not.Null);
+            Assert.That(attempt.SourceResponse!.IsSuccess, Is.False);
+            Assert.That(attempt.SourceResponse.ErrorMessage, Is.EqualTo("Rate limited"));
+        });
+    }
+
+    [Test]
+    public void Refusal_PreservesReasonOnSourceResponse()
+    {
+        var sub = new SingleAttemptSubstitute()
+            .ReturnsRefusal("Content policy violation");
+
+        var attempt = sub.Execute();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(attempt.Outcome, Is.EqualTo(AttemptOutcome.Refusal));
+            Assert.That(attempt.SourceResponse, Is.Not.Null);
+            Assert.That(attempt.SourceResponse!.Refusal, Is.EqualTo("Content policy violation"));
+            Assert.That(attempt.SourceResponse.IsSuccess, Is.True,
+                "Provider delivered a valid refusal response — IsSuccess should be true");
+        });
+    }
 }

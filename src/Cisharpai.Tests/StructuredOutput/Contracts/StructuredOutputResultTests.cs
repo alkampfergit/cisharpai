@@ -170,4 +170,174 @@ public class StructuredOutputResultTests
             Assert.That(result.ErrorMessage, Is.EqualTo("Service unavailable"));
         });
     }
+
+    // --- Finding 2: snapshot caller-provided collections ---
+
+    [Test]
+    public void Successful_MultipleAttempts_SnapshotsAttemptList()
+    {
+        var mutableList = new List<StructuredOutputAttempt>
+        {
+            new()
+            {
+                Outcome = AttemptOutcome.Success,
+                EffectiveMode = SchemaEnforcement.Strict,
+                RawJson = """{ "orderId": "42" }""",
+                PromptTokens = 10,
+                CompletionTokens = 20
+            }
+        };
+
+        var order = new LookupOrder("42");
+        var result = StructuredOutputResult<LookupOrder>.Successful(
+            order, SchemaEnforcement.Strict, mutableList);
+
+        mutableList.Add(new StructuredOutputAttempt
+        {
+            Outcome = AttemptOutcome.SchemaMismatch,
+            EffectiveMode = SchemaEnforcement.Strict,
+            PromptTokens = 5,
+            CompletionTokens = 5
+        });
+
+        Assert.That(result.Attempts, Has.Count.EqualTo(1),
+            "Mutating the source list after creation must not affect the result");
+    }
+
+    [Test]
+    public void Failed_SnapshotsAttemptAndDiagnosticLists()
+    {
+        var diag = new ValidationDiagnostic("/test", "error", Keyword: "type");
+        var mutableDiagnostics = new List<ValidationDiagnostic> { diag };
+        var mutableAttempts = new List<StructuredOutputAttempt>
+        {
+            new()
+            {
+                Outcome = AttemptOutcome.SchemaMismatch,
+                EffectiveMode = SchemaEnforcement.JsonMode,
+                Diagnostics = [diag],
+                PromptTokens = 10,
+                CompletionTokens = 20
+            }
+        };
+
+        var result = StructuredOutputResult<FixturePurchaseOrder>.Failed(
+            AttemptOutcome.SchemaMismatch,
+            SchemaEnforcement.JsonMode,
+            mutableAttempts,
+            mutableDiagnostics);
+
+        mutableAttempts.Clear();
+        mutableDiagnostics.Clear();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.Attempts, Has.Count.EqualTo(1),
+                "Clearing source attempts must not affect the result");
+            Assert.That(result.Diagnostics, Has.Count.EqualTo(1),
+                "Clearing source diagnostics must not affect the result");
+        });
+    }
+
+    [Test]
+    public void Attempt_SnapshotsDiagnostics()
+    {
+        var mutableDiag = new List<ValidationDiagnostic>
+        {
+            new("/path", "original error")
+        };
+
+        var attempt = new StructuredOutputAttempt
+        {
+            Outcome = AttemptOutcome.SchemaMismatch,
+            EffectiveMode = SchemaEnforcement.Strict,
+            Diagnostics = mutableDiag
+        };
+
+        mutableDiag.Add(new ValidationDiagnostic("/other", "added later"));
+
+        Assert.That(attempt.Diagnostics, Has.Count.EqualTo(1),
+            "Mutating the source list after construction must not affect the attempt");
+    }
+
+    // --- Finding 3: preserve final-attempt diagnostics by default ---
+
+    [Test]
+    public void Failed_NullDiagnostics_InheritsFromFinalAttempt()
+    {
+        var attemptDiagnostics = new[]
+        {
+            new ValidationDiagnostic("/Lines/0/Quantity", "Expected integer", Keyword: "type")
+        };
+        var attempt = new StructuredOutputAttempt
+        {
+            Outcome = AttemptOutcome.SchemaMismatch,
+            EffectiveMode = SchemaEnforcement.JsonMode,
+            RawJson = FixtureJsonSamples.InvalidQuantityPurchaseOrder,
+            Diagnostics = attemptDiagnostics,
+            PromptTokens = 100,
+            CompletionTokens = 50
+        };
+
+        var result = StructuredOutputResult<FixturePurchaseOrder>.Failed(
+            AttemptOutcome.SchemaMismatch,
+            SchemaEnforcement.JsonMode,
+            [attempt]);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.Diagnostics, Has.Count.EqualTo(1),
+                "When diagnostics param is null, final attempt's diagnostics should be used");
+            Assert.That(result.Diagnostics[0].InstancePath, Is.EqualTo("/Lines/0/Quantity"));
+            Assert.That(result.Diagnostics[0].Keyword, Is.EqualTo("type"));
+        });
+    }
+
+    [Test]
+    public void Failed_ExplicitDiagnostics_OverrideFinalAttempt()
+    {
+        var attemptDiag = new ValidationDiagnostic("/attempt", "attempt-level");
+        var explicitDiag = new ValidationDiagnostic("/explicit", "caller-override");
+        var attempt = new StructuredOutputAttempt
+        {
+            Outcome = AttemptOutcome.SchemaMismatch,
+            EffectiveMode = SchemaEnforcement.JsonMode,
+            Diagnostics = [attemptDiag],
+            PromptTokens = 10,
+            CompletionTokens = 20
+        };
+
+        var result = StructuredOutputResult<FixturePurchaseOrder>.Failed(
+            AttemptOutcome.SchemaMismatch,
+            SchemaEnforcement.JsonMode,
+            [attempt],
+            diagnostics: [explicitDiag]);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.Diagnostics, Has.Count.EqualTo(1));
+            Assert.That(result.Diagnostics[0].InstancePath, Is.EqualTo("/explicit"),
+                "Explicit diagnostics must override final attempt diagnostics");
+        });
+    }
+
+    [Test]
+    public void Failed_ZeroAttempts_PreflightCase_HasEmptyDiagnostics()
+    {
+        var result = StructuredOutputResult<FixturePurchaseOrder>.Failed(
+            AttemptOutcome.ProviderFailure,
+            SchemaEnforcement.Strict,
+            [],
+            errorMessage: "Preflight rejected: provider does not support strict mode");
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.Diagnostics, Is.Empty);
+            Assert.That(result.Attempts, Is.Empty);
+            Assert.That(result.RawResponseJson, Is.Null);
+            Assert.That(result.PromptTokens, Is.EqualTo(0));
+            Assert.That(result.CompletionTokens, Is.EqualTo(0));
+            Assert.That(result.ErrorMessage, Does.Contain("Preflight"));
+        });
+    }
 }
