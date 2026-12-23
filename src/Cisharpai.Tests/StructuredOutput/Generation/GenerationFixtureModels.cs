@@ -102,6 +102,11 @@ public class FailingConverterFactory : JsonConverterFactory
 public sealed record FailingFactoryFixture(
     [property: JsonConverter(typeof(FailingConverterFactory))] string Payload);
 
+public sealed record SpoofedNamespaceConverterFixture(
+    [property: JsonConverter(typeof(System.Text.Json.Fake.SpoofedNamespaceConverter))] string Payload);
+
+public sealed record BuiltInConverterControl(string Name, int Count);
+
 public sealed class SchemaWordThrowingResolver : IJsonTypeInfoResolver
 {
     private readonly Type _failType;
