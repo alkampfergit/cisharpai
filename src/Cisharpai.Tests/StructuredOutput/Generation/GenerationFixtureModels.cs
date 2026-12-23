@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using System.Text.Json.Serialization.Metadata;
 
 namespace Cisharpai.Tests.StructuredOutput.Generation;
 
@@ -65,5 +66,23 @@ public class OpaqueNestedConverter : JsonConverter<OpaqueMember>
     public override void Write(Utf8JsonWriter writer, OpaqueMember value, JsonSerializerOptions options)
     {
         writer.WriteNumberValue(value.Value);
+    }
+}
+
+public sealed record UnresolvablePayload(string Data);
+
+public sealed class SchemaWordThrowingResolver : IJsonTypeInfoResolver
+{
+    private readonly Type _failType;
+    private readonly DefaultJsonTypeInfoResolver _inner = new();
+
+    public SchemaWordThrowingResolver(Type failType) => _failType = failType;
+
+    public JsonTypeInfo? GetTypeInfo(Type type, JsonSerializerOptions options)
+    {
+        if (type == _failType)
+            throw new InvalidOperationException(
+                "Required member with no setter cannot produce a schema for this type");
+        return _inner.GetTypeInfo(type, options);
     }
 }
