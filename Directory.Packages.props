@@ -44,8 +44,10 @@
     <PackageVersion Include="Microsoft.ML.Tokenizers.Data.O200kBase" Version="2.0.0" />
     <PackageVersion Include="Microsoft.ML.Tokenizers.Data.Cl100kBase" Version="2.0.0" />
 
-    <!-- Structured output: version managed per-project via VersionOverride to avoid
-         transitive-pinning System.Text.Json across the entire solution. -->
+    <!-- Structured output: System.Text.Json 10.x for StructuredOutput net8.0 only.
+         Conditioned on project name so transitive pinning does not affect other projects. -->
+    <PackageVersion Include="System.Text.Json" Version="10.0.16"
+                    Condition="'$(MSBuildProjectName)' == 'Cisharpai.StructuredOutput'" />
 
     <!-- Console application -->
     <PackageVersion Include="Spectre.Console" Version="0.50.0" />
