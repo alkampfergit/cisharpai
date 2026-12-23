@@ -477,6 +477,59 @@ public class JsonSchemaGeneratorTests
         Assert.That(enumValues, Is.EquivalentTo(new[] { "Low", "Medium", "High", "Critical" }));
     }
 
+    [Test]
+    public void GenerateSchema_ListOfOpaqueMembers_ThrowsNotSupportedException()
+    {
+        var generator = CreateGenerator();
+
+        var ex = Assert.Throws<NotSupportedException>(
+            () => generator.GenerateSchema(typeof(List<OpaqueMember>), CamelCaseOptions));
+
+        Assert.That(ex!.Message, Does.Contain(nameof(OpaqueMember)));
+    }
+
+    [Test]
+    public void GenerateSchema_WrapperWithUnsupportedNested_ThrowsNotSupportedException()
+    {
+        var generator = CreateGenerator();
+
+        var ex = Assert.Throws<NotSupportedException>(
+            () => generator.GenerateSchema(typeof(WrapperWithUnsupported), CamelCaseOptions));
+
+        Assert.That(ex!.Message, Does.Contain("payload").IgnoreCase);
+    }
+
+    [Test]
+    public void GenerateSchema_IgnoredPropertyWithOpaqueConverter_DoesNotThrow()
+    {
+        var generator = CreateGenerator();
+
+        Assert.DoesNotThrow(
+            () => generator.GenerateSchema(typeof(IgnoredOpaqueFixture), CamelCaseOptions));
+
+        var schema = generator.GenerateSchema(typeof(IgnoredOpaqueFixture), CamelCaseOptions);
+        var props = schema["properties"]?.AsObject();
+        Assert.That(props, Is.Not.Null);
+        Assert.That(props!.ContainsKey("name"), Is.True);
+        Assert.That(props.ContainsKey("hidden"), Is.False,
+            "[JsonIgnore] member must not appear in schema");
+    }
+
+    [Test]
+    public void GenerateSchema_DerivedEnumConverterOnProperty_ProducesConstrainedSchema()
+    {
+        var generator = CreateGenerator();
+        var schema = generator.GenerateSchema(typeof(DerivedEnumConverterFixture), CamelCaseOptions);
+
+        var levelSchema = schema["properties"]!["level"]!;
+        Assert.That(IsUnconstrainedSchema(levelSchema), Is.False,
+            "A converter derived from JsonStringEnumConverter should produce a constrained schema");
+
+        var enumValues = levelSchema["enum"]?.AsArray()
+            .Select(n => n?.GetValue<string>()).ToList();
+        Assert.That(enumValues, Is.EquivalentTo(new[] { "Low", "Medium", "High", "Critical" }));
+    }
+
     // ----------------------------------------------------------------
     // Unrelated failures propagate — not caught as converter errors
     // ----------------------------------------------------------------
@@ -644,6 +697,24 @@ public class JsonSchemaGeneratorTests
 
         Assert.That(callerOptions.IsReadOnly, Is.False);
         Assert.DoesNotThrow(() => callerOptions.WriteIndented = true);
+    }
+
+    [Test]
+    public void SchemaExporter_GenericOverload_CustomConverterProducesSchema()
+    {
+        var schema = SchemaExporter.GetJsonSchema<OpaqueMember>(CamelCaseOptions);
+        Assert.That(schema, Is.Not.Null,
+            "SchemaExporter facade must not reject custom converters — validation is generator-only");
+    }
+
+    [Test]
+    public void SchemaExporter_RuntimeOverload_CustomConverterProducesSchema()
+    {
+#pragma warning disable CA2263
+        var schema = SchemaExporter.GetJsonSchema(typeof(OpaqueMember), CamelCaseOptions);
+#pragma warning restore CA2263
+        Assert.That(schema, Is.Not.Null,
+            "SchemaExporter facade must not reject custom converters — validation is generator-only");
     }
 
     // ----------------------------------------------------------------

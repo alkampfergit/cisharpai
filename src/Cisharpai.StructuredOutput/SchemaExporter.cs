@@ -13,6 +13,6 @@ public static class SchemaExporter
 
     public static JsonNode GetJsonSchema(Type type, JsonSerializerOptions? options = null)
     {
-        return JsonSchemaGenerator.ExportSchema(type, options);
+        return JsonSchemaGenerator.ExportSchemaRaw(type, options);
     }
 }
