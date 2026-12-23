@@ -500,6 +500,28 @@ public class JsonSchemaGeneratorTests
     }
 
     [Test]
+    public void GenerateSchema_AsyncEnumerableOfOpaque_ThrowsNotSupportedException()
+    {
+        var generator = CreateGenerator();
+
+        var ex = Assert.Throws<NotSupportedException>(
+            () => generator.GenerateSchema(typeof(AsyncEnumerableHolder), CamelCaseOptions));
+
+        Assert.That(ex!.Message, Does.Contain(nameof(OpaqueMember)));
+    }
+
+    [Test]
+    public void GenerateSchema_FailingConverterFactory_PropagatesFactoryException()
+    {
+        var generator = CreateGenerator();
+
+        var ex = Assert.Throws<InvalidOperationException>(
+            () => generator.GenerateSchema(typeof(FailingFactoryFixture), CamelCaseOptions));
+
+        Assert.That(ex!.Message, Does.Contain("Factory configuration error"));
+    }
+
+    [Test]
     public void GenerateSchema_IgnoredPropertyWithOpaqueConverter_DoesNotThrow()
     {
         var generator = CreateGenerator();
