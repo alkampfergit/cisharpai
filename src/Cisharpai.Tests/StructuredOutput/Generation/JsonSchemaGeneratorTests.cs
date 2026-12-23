@@ -552,6 +552,27 @@ public class JsonSchemaGeneratorTests
         Assert.That(enumValues, Is.EquivalentTo(new[] { "Low", "Medium", "High", "Critical" }));
     }
 
+    [Test]
+    public void GenerateSchema_SpoofedNamespaceConverter_ThrowsNotSupportedException()
+    {
+        var generator = CreateGenerator();
+
+        var ex = Assert.Throws<NotSupportedException>(
+            () => generator.GenerateSchema(typeof(SpoofedNamespaceConverterFixture), CamelCaseOptions));
+
+        Assert.That(ex!.Message, Does.Contain(nameof(SpoofedNamespaceConverterFixture)));
+    }
+
+    [Test]
+    public void GenerateSchema_BuiltInStringConverter_ProducesConstrainedSchema()
+    {
+        var generator = CreateGenerator();
+        var schema = generator.GenerateSchema(typeof(BuiltInConverterControl), CamelCaseOptions);
+
+        var nameSchema = schema["properties"]!["name"]!;
+        AssertTypeIncludes(nameSchema, "string");
+    }
+
     // ----------------------------------------------------------------
     // Unrelated failures propagate — not caught as converter errors
     // ----------------------------------------------------------------

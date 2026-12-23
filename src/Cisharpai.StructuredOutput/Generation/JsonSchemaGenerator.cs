@@ -130,7 +130,7 @@ internal sealed class JsonSchemaGenerator : ISchemaGenerator
     private static bool IsSupportedConverter(JsonConverter converter, Type targetType, JsonSerializerOptions options)
     {
         var effective = ResolveEffectiveConverter(converter, targetType, options);
-        return IsInBuiltInNamespace(effective);
+        return IsBuiltInConverter(effective);
     }
 
     private static JsonConverter ResolveEffectiveConverter(
@@ -146,10 +146,8 @@ internal sealed class JsonSchemaGenerator : ISchemaGenerator
         return converter;
     }
 
-    private static bool IsInBuiltInNamespace(JsonConverter converter)
+    private static bool IsBuiltInConverter(JsonConverter converter)
     {
-        var ns = converter.GetType().Namespace;
-        return ns is not null
-            && ns.StartsWith("System.Text.Json", StringComparison.Ordinal);
+        return converter.GetType().Assembly == typeof(JsonConverter).Assembly;
     }
 }
