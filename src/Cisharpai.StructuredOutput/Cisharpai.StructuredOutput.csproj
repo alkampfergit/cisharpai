@@ -9,6 +9,9 @@
   <ItemGroup>
     <ProjectReference Include="..\Cisharpai\Cisharpai.csproj" />
   </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Cisharpai.Tests" />
+  </ItemGroup>
   <ItemGroup Condition="'$(TargetFramework)' == 'net8.0'">
     <PackageReference Include="System.Text.Json" />
   </ItemGroup>

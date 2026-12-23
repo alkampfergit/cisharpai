@@ -133,8 +133,10 @@ Consolidated package for all Azure AI services. Uses HttpClient directly (no SDK
 ## Structured Output — `src/Cisharpai.StructuredOutput/`
 
 - Provider-independent JSON Schema export from .NET types using `System.Text.Json`'s `JsonSchemaExporter`.
-- `SchemaExporter` — Static helper: `GetJsonSchema<T>()` and `GetJsonSchema(Type)` wrap `JsonSchemaExporter.GetJsonSchemaAsNode()` with automatic `TypeInfoResolver` provisioning.
-- Targets `$(LibraryTargetFrameworks)` (net8.0, net10.0). On .NET 10 uses framework-bundled `System.Text.Json`; on .NET 8 references `System.Text.Json` NuGet 9.0.23 (conditional).
+- `SchemaExporter` — Static helper: `GetJsonSchema<T>()` and `GetJsonSchema(Type)` delegate to the internal `JsonSchemaGenerator` for a single export path.
+- **`Generation/`** — Schema generation from CLR types:
+  - `JsonSchemaGenerator` (internal) — Implements `ISchemaGenerator`. Wraps `JsonSchemaExporter.GetJsonSchemaAsNode()` with automatic `TypeInfoResolver` provisioning, caller-options protection (copies options before export), and `NotSupportedException` wrapping for unsupported CLR contracts. Each call returns a fresh, independently owned `JsonNode` tree. `InternalsVisibleTo: Cisharpai.Tests`.
+- Targets `$(LibraryTargetFrameworks)` (net8.0, net10.0). On .NET 10 uses framework-bundled `System.Text.Json`; on .NET 8 references `System.Text.Json` NuGet 10.0.16 (conditional).
 - Depends only on core `Cisharpai` among solution libraries.
 - **`Contracts/`** — Shared immutable contracts for the structured-output pipeline:
   - `SchemaEnforcement` enum — Strict, JsonMode, Prompt, Auto enforcement modes.
@@ -151,6 +153,8 @@ Consolidated package for all Azure AI services. Uses HttpClient directly (no SDK
   - `ISchemaAdapter` interface + `SchemaAdaptationResult` record — Adapt(JsonNode, EnforcementPlan).
   - `StructuredOutputDefaults` record — Integration connection point for SchemaGenerator, OutputValidator, SchemaAdapter, DefaultOptions.
 - Unit tests: `src/Cisharpai.Tests/StructuredOutput/PurchaseOrderSchemaTests.cs` — schema export and deserialization with a nested purchase order model.
+- Generation tests: `src/Cisharpai.Tests/StructuredOutput/Generation/JsonSchemaGeneratorTests.cs` — comprehensive tests: generic/runtime parity, nested objects/arrays, repeated types, enum wire values, renames/ignored members, presence vs nullability, unsupported converters, immutability proof, caller-options preservation, naming policies, canonical fixture comparison.
+- Generation fixtures: `src/Cisharpai.Tests/StructuredOutput/Generation/GenerationFixtureModels.cs` — test-only models for rename/ignore, nested arrays, multi-address, enum, unsupported/supported converters.
 - Contract tests: `src/Cisharpai.Tests/StructuredOutput/Contracts/` — focused NUnit tests for each contract type.
 - **`src/Cisharpai.Tests/StructuredOutput/Fixtures/`** — Hand-authored test fixtures:
   - `FixtureModels.cs` — PurchaseOrder, identical-shaped LookupOrder/CancelOrder, NullabilityFixture, Company with local $ref, enum, object/base-class properties.
