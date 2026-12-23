@@ -85,6 +85,23 @@ public sealed record DerivedEnumConverterFixture(
 
 public sealed record UnresolvablePayload(string Data);
 
+public sealed record AsyncEnumerableHolder(
+    string Name,
+    IAsyncEnumerable<OpaqueMember> Items);
+
+public class FailingConverterFactory : JsonConverterFactory
+{
+    public override bool CanConvert(Type typeToConvert) => typeToConvert == typeof(string);
+
+    public override JsonConverter CreateConverter(Type typeToConvert, JsonSerializerOptions options)
+    {
+        throw new InvalidOperationException("Factory configuration error");
+    }
+}
+
+public sealed record FailingFactoryFixture(
+    [property: JsonConverter(typeof(FailingConverterFactory))] string Payload);
+
 public sealed class SchemaWordThrowingResolver : IJsonTypeInfoResolver
 {
     private readonly Type _failType;

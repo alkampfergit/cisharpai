@@ -114,7 +114,7 @@ internal sealed class JsonSchemaGenerator : ISchemaGenerator
             {
                 ValidateContract(args[1], options, visited);
             }
-            else if (genDef == typeof(IEnumerable<>))
+            else if (genDef == typeof(IEnumerable<>) || genDef == typeof(IAsyncEnumerable<>))
             {
                 ValidateContract(args[0], options, visited);
             }
@@ -138,16 +138,9 @@ internal sealed class JsonSchemaGenerator : ISchemaGenerator
     {
         if (converter is JsonConverterFactory factory && factory.CanConvert(targetType))
         {
-            try
-            {
-                var created = factory.CreateConverter(targetType, options);
-                if (created is not null)
-                    return created;
-            }
-            catch
-            {
-                // Factory couldn't create a converter; fall through
-            }
+            var created = factory.CreateConverter(targetType, options);
+            if (created is not null)
+                return created;
         }
 
         return converter;
