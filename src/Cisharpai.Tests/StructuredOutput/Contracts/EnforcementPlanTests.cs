@@ -13,7 +13,6 @@ public class EnforcementPlanTests
             RequestedMode = SchemaEnforcement.Strict,
             EffectiveMode = SchemaEnforcement.Strict,
             ProviderEnforcesSchema = true,
-            LibraryValidatesSchema = false,
             LibraryDeserializes = true
         };
 
@@ -22,9 +21,23 @@ public class EnforcementPlanTests
             Assert.That(plan.IsSupported, Is.True);
             Assert.That(plan.RejectionReason, Is.Null);
             Assert.That(plan.ProviderEnforcesSchema, Is.True);
-            Assert.That(plan.LibraryValidatesSchema, Is.False);
+            Assert.That(plan.LibraryValidatesSchema, Is.True,
+                "Local validation is required in every mode, including strict");
             Assert.That(plan.LibraryDeserializes, Is.True);
         });
+    }
+
+    [Test]
+    public void DefaultLibraryValidatesSchema_IsTrue()
+    {
+        var plan = new EnforcementPlan
+        {
+            RequestedMode = SchemaEnforcement.Strict,
+            EffectiveMode = SchemaEnforcement.Strict
+        };
+
+        Assert.That(plan.LibraryValidatesSchema, Is.True,
+            "LibraryValidatesSchema defaults to true for all modes");
     }
 
     [Test]

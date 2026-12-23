@@ -27,9 +27,19 @@ public sealed record StructuredOutputAttempt
 
     /// <summary>
     /// Validation findings for this attempt. Empty on success or when
-    /// the response never reached the validation stage.
+    /// the response never reached the validation stage. The collection
+    /// is snapshotted at construction; later mutations of the source
+    /// do not alter the recorded diagnostics.
     /// </summary>
-    public IReadOnlyList<ValidationDiagnostic> Diagnostics { get; init; } = [];
+    public IReadOnlyList<ValidationDiagnostic> Diagnostics
+    {
+        get => _diagnostics;
+        init => _diagnostics = value.Count == 0
+            ? []
+            : new List<ValidationDiagnostic>(value).AsReadOnly();
+    }
+
+    private readonly IReadOnlyList<ValidationDiagnostic> _diagnostics = [];
 
     /// <summary>
     /// The original chat-completion response from the provider, preserved

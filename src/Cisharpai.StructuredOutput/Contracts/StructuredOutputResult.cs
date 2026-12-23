@@ -1,3 +1,4 @@
+using System.Collections.ObjectModel;
 using System.Diagnostics.CodeAnalysis;
 
 namespace Cisharpai.StructuredOutput.Contracts;
@@ -91,9 +92,10 @@ public sealed record StructuredOutputResult<T>
         SchemaEnforcement effectiveMode,
         IReadOnlyList<StructuredOutputAttempt> attempts)
     {
+        var snapshot = Snapshot(attempts);
         var totalPrompt = 0;
         var totalCompletion = 0;
-        foreach (var a in attempts)
+        foreach (var a in snapshot)
         {
             totalPrompt += a.PromptTokens;
             totalCompletion += a.CompletionTokens;
@@ -105,15 +107,16 @@ public sealed record StructuredOutputResult<T>
             Value = value,
             Outcome = AttemptOutcome.Success,
             EffectiveMode = effectiveMode,
-            Attempts = attempts,
+            Attempts = snapshot,
             PromptTokens = totalPrompt,
             CompletionTokens = totalCompletion,
-            RawResponseJson = attempts[^1].RawJson
+            RawResponseJson = snapshot[^1].RawJson
         };
     }
 
     /// <summary>
-    /// Creates a failed result.
+    /// Creates a failed result. When <paramref name="diagnostics"/> is null
+    /// and there are attempts, diagnostics are inherited from the final attempt.
     /// </summary>
     [SuppressMessage("Design", "CA1000:Do not declare static members on generic types",
         Justification = "Factory methods on result types follow existing ChatCompletionResponse.Error pattern")]
@@ -125,26 +128,40 @@ public sealed record StructuredOutputResult<T>
         string? errorMessage = null,
         string? refusal = null)
     {
+        var snapshotAttempts = Snapshot(attempts);
         var totalPrompt = 0;
         var totalCompletion = 0;
-        foreach (var a in attempts)
+        foreach (var a in snapshotAttempts)
         {
             totalPrompt += a.PromptTokens;
             totalCompletion += a.CompletionTokens;
         }
+
+        IReadOnlyList<ValidationDiagnostic> effectiveDiagnostics;
+        if (diagnostics is not null)
+            effectiveDiagnostics = Snapshot(diagnostics);
+        else if (snapshotAttempts.Count > 0)
+            effectiveDiagnostics = snapshotAttempts[^1].Diagnostics;
+        else
+            effectiveDiagnostics = [];
 
         return new StructuredOutputResult<T>
         {
             IsSuccess = false,
             Outcome = outcome,
             EffectiveMode = effectiveMode,
-            Diagnostics = diagnostics ?? [],
-            Attempts = attempts,
+            Diagnostics = effectiveDiagnostics,
+            Attempts = snapshotAttempts,
             PromptTokens = totalPrompt,
             CompletionTokens = totalCompletion,
-            RawResponseJson = attempts.Count > 0 ? attempts[^1].RawJson : null,
+            RawResponseJson = snapshotAttempts.Count > 0 ? snapshotAttempts[^1].RawJson : null,
             ErrorMessage = errorMessage,
             Refusal = refusal
         };
+    }
+
+    private static ReadOnlyCollection<TItem> Snapshot<TItem>(IReadOnlyList<TItem> source)
+    {
+        return new List<TItem>(source).AsReadOnly();
     }
 }

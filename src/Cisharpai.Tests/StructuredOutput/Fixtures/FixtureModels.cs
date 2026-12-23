@@ -27,7 +27,7 @@ public sealed record NullabilityFixture(
     string Required,
     string? RequiredNullable,
     int Count,
-    int? OptionalCount);
+    int? OptionalCount = null);
 
 // --- Local $ref references ---
 // A schema that uses $ref to reference nested definitions.

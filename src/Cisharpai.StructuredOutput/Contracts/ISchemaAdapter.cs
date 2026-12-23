@@ -35,6 +35,15 @@ public sealed record SchemaAdaptationResult
     /// <summary>
     /// Issues found during adaptation. Non-empty when constructs had
     /// to be dropped or transformed in ways that weaken guarantees.
+    /// The collection is snapshotted at construction.
     /// </summary>
-    public IReadOnlyList<ValidationDiagnostic> Issues { get; init; } = [];
+    public IReadOnlyList<ValidationDiagnostic> Issues
+    {
+        get => _issues;
+        init => _issues = value.Count == 0
+            ? []
+            : new List<ValidationDiagnostic>(value).AsReadOnly();
+    }
+
+    private readonly IReadOnlyList<ValidationDiagnostic> _issues = [];
 }

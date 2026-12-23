@@ -105,6 +105,15 @@ public static class FixtureJsonSamples
         }
         """;
 
+    // ---- Nullability: optional field omitted entirely ----
+    public const string NullabilityOptionalOmitted = """
+        {
+            "required": "value",
+            "requiredNullable": null,
+            "count": 5
+        }
+        """;
+
     // ---- Nullability: missing required nullable ----
     public const string NullabilityMissingRequired = """
         {

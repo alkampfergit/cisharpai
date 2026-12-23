@@ -21,9 +21,11 @@ public sealed record EnforcementPlan
 
     /// <summary>
     /// Whether the library will validate the response against the schema
-    /// locally before binding. Always true for JsonMode and Prompt.
+    /// locally before binding. True in every supported mode: even when the
+    /// provider enforces the schema (Strict), a local check against the
+    /// original canonical schema catches silent drops and drift.
     /// </summary>
-    public bool LibraryValidatesSchema { get; init; }
+    public bool LibraryValidatesSchema { get; init; } = true;
 
     /// <summary>
     /// Whether the library will attempt CLR deserialization.
