@@ -40,13 +40,14 @@ public sealed class SchemaAdapter : ISchemaAdapter
         if (node is not JsonObject obj)
             return;
 
-        CheckConst(obj);
+        CheckConst(obj, path, issues);
         CheckRef(obj, path, issues);
         CheckAnyOf(obj, path, issues);
         CheckObjectConstraints(obj, path, issues);
 
         WalkChildProperties(obj, path, issues);
         WalkChildItems(obj, path, issues);
+        WalkAdditionalProperties(obj, path, issues);
         WalkDefinitions(obj, "$defs", path, issues);
         WalkDefinitions(obj, "definitions", path, issues);
     }
@@ -57,7 +58,7 @@ public sealed class SchemaAdapter : ISchemaAdapter
             return;
 
         foreach (var (name, value) in propsObj.Where(p => p.Value is not null))
-            WalkNode(value!, $"{path}/properties/{name}", issues);
+            WalkNode(value!, $"{path}/properties/{EscapeJsonPointer(name)}", issues);
     }
 
     private void WalkChildItems(JsonObject obj, string path, List<ValidationDiagnostic> issues)
@@ -66,23 +67,50 @@ public sealed class SchemaAdapter : ISchemaAdapter
             WalkNode(items, $"{path}/items", issues);
     }
 
+    private void WalkAdditionalProperties(JsonObject obj, string path, List<ValidationDiagnostic> issues)
+    {
+        if (obj.TryGetPropertyValue("additionalProperties", out var ap) && ap is JsonObject apObj)
+            WalkNode(apObj, $"{path}/additionalProperties", issues);
+    }
+
     private void WalkDefinitions(JsonObject obj, string keyword, string path, List<ValidationDiagnostic> issues)
     {
         if (!obj.TryGetPropertyValue(keyword, out var defs) || defs is not JsonObject defsObj)
             return;
 
         foreach (var (name, value) in defsObj.Where(d => d.Value is not null))
-            WalkNode(value!, $"{path}/{keyword}/{name}", issues);
+            WalkNode(value!, $"{path}/{keyword}/{EscapeJsonPointer(name)}", issues);
     }
 
-    private void CheckConst(JsonObject obj)
+    private void CheckConst(JsonObject obj, string path, List<ValidationDiagnostic> issues)
     {
         if (!obj.ContainsKey("const") || _profile.SupportsConst)
             return;
 
         var constValue = obj["const"];
+        var constJson = constValue is null ? "null" : constValue.ToJsonString();
+
+        if (obj.TryGetPropertyValue("enum", out var existingEnum) && existingEnum is JsonArray enumArray)
+        {
+            bool constInEnum = enumArray.Any(e =>
+            {
+                var eJson = e is null ? "null" : e.ToJsonString();
+                return eJson == constJson;
+            });
+
+            if (!constInEnum)
+            {
+                issues.Add(new ValidationDiagnostic(
+                    path,
+                    "Provider does not support const, and the const value is not included in the existing enum.",
+                    $"{path}/const",
+                    "const"));
+                return;
+            }
+        }
+
         obj.Remove("const");
-        obj["enum"] = new JsonArray(constValue is null ? null : JsonNode.Parse(constValue.ToJsonString()));
+        obj["enum"] = new JsonArray(constValue is null ? null : JsonNode.Parse(constJson));
     }
 
     private void CheckRef(JsonObject obj, string path, List<ValidationDiagnostic> issues)
@@ -103,6 +131,16 @@ public sealed class SchemaAdapter : ISchemaAdapter
         if (!obj.TryGetPropertyValue("anyOf", out var anyOfNode) || anyOfNode is not JsonArray anyOfArray)
             return;
 
+        if (!_profile.SupportsAnyOf)
+        {
+            issues.Add(new ValidationDiagnostic(
+                path,
+                "Provider does not support anyOf.",
+                $"{path}/anyOf",
+                "anyOf"));
+            return;
+        }
+
         bool isNullablePattern = IsNullableAnyOfPattern(anyOfArray);
 
         if (isNullablePattern && !_profile.SupportsNullableAnyOf)
@@ -110,16 +148,6 @@ public sealed class SchemaAdapter : ISchemaAdapter
             issues.Add(new ValidationDiagnostic(
                 path,
                 "Provider does not support nullable anyOf pattern (anyOf with a \"type\": \"null\" branch).",
-                $"{path}/anyOf",
-                "anyOf"));
-            return;
-        }
-
-        if (!isNullablePattern && !_profile.SupportsAnyOf)
-        {
-            issues.Add(new ValidationDiagnostic(
-                path,
-                "Provider does not support anyOf.",
                 $"{path}/anyOf",
                 "anyOf"));
             return;
@@ -134,12 +162,27 @@ public sealed class SchemaAdapter : ISchemaAdapter
 
     private void CheckObjectConstraints(JsonObject obj, string path, List<ValidationDiagnostic> issues)
     {
-        var typeNode = obj["type"];
-        if (typeNode is null || typeNode.GetValue<string>() != "object")
+        if (!IsObjectSchema(obj))
             return;
 
         CheckAdditionalProperties(obj, path, issues);
         CheckAllPropertiesRequired(obj, path, issues);
+    }
+
+    private static bool IsObjectSchema(JsonObject obj)
+    {
+        var typeNode = obj["type"];
+        if (typeNode is JsonValue tv)
+        {
+            try { return tv.GetValue<string>() == "object"; }
+            catch { return false; }
+        }
+
+        if (typeNode is JsonArray ta)
+            return ta.Any(t => t is JsonValue v && v.TryGetValue<string>(out var s) && s == "object");
+
+        return typeNode is null &&
+               (obj.ContainsKey("properties") || obj.ContainsKey("required") || obj.ContainsKey("additionalProperties"));
     }
 
     private void CheckAdditionalProperties(JsonObject obj, string path, List<ValidationDiagnostic> issues)
@@ -196,6 +239,11 @@ public sealed class SchemaAdapter : ISchemaAdapter
             branchObj.TryGetPropertyValue("type", out var typeNode) &&
             typeNode is JsonValue tv &&
             tv.GetValue<string>() == "null");
+    }
+
+    private static string EscapeJsonPointer(string segment)
+    {
+        return segment.Replace("~", "~0").Replace("/", "~1");
     }
 
     private static JsonNode DeepClone(JsonNode node)

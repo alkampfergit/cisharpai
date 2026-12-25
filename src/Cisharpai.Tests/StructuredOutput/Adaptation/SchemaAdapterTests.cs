@@ -438,4 +438,439 @@ public class SchemaAdapterTests
             Assert.That(strict.IsCompatible, Is.True);
         });
     }
+
+    // --- Finding 1: const/enum intersection ---
+
+    [Test]
+    public void Adapt_NoConst_ConstInEnum_RewritesToIntersection()
+    {
+        var schema = JsonNode.Parse("""
+            {
+                "type": "object",
+                "properties": {
+                    "status": {
+                        "const": "active",
+                        "enum": ["active", "inactive", "deleted"]
+                    }
+                },
+                "required": ["status"],
+                "additionalProperties": false
+            }
+            """)!;
+
+        var adapter = new SchemaAdapter(NoConstProfile);
+        var result = adapter.Adapt(schema, StrictPlan);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.IsCompatible, Is.True);
+            var statusNode = result.AdaptedSchema["properties"]!["status"]!.AsObject();
+            Assert.That(statusNode.ContainsKey("const"), Is.False);
+            var enumArray = statusNode["enum"]!.AsArray();
+            Assert.That(enumArray, Has.Count.EqualTo(1));
+            Assert.That(enumArray[0]!.GetValue<string>(), Is.EqualTo("active"));
+        });
+    }
+
+    [Test]
+    public void Adapt_NoConst_ConstNotInEnum_ReportsIncompatibility()
+    {
+        var schema = JsonNode.Parse("""
+            {
+                "type": "object",
+                "properties": {
+                    "status": {
+                        "const": "archived",
+                        "enum": ["active", "inactive", "deleted"]
+                    }
+                },
+                "required": ["status"],
+                "additionalProperties": false
+            }
+            """)!;
+
+        var adapter = new SchemaAdapter(NoConstProfile);
+        var result = adapter.Adapt(schema, StrictPlan);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.IsCompatible, Is.False);
+            Assert.That(result.Issues.Any(i =>
+                i.Keyword == "const" &&
+                i.Message.Contains("not included in the existing enum")), Is.True);
+        });
+    }
+
+    // --- Finding 2: schema-valued additionalProperties traversal ---
+
+    [Test]
+    public void Adapt_SchemaValuedAdditionalProperties_TraversesNestedSchema()
+    {
+        var schema = JsonNode.Parse("""
+            {
+                "type": "object",
+                "properties": {
+                    "name": { "type": "string" }
+                },
+                "required": ["name"],
+                "additionalProperties": {
+                    "type": "object",
+                    "properties": {
+                        "tag": { "$ref": "#/$defs/Tag" }
+                    },
+                    "required": ["tag"],
+                    "additionalProperties": false
+                },
+                "$defs": {
+                    "Tag": {
+                        "type": "object",
+                        "properties": {
+                            "label": { "type": "string" }
+                        },
+                        "required": ["label"],
+                        "additionalProperties": false
+                    }
+                }
+            }
+            """)!;
+
+        var adapter = new SchemaAdapter(NoRefProfile);
+        var result = adapter.Adapt(schema, StrictPlan);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.IsCompatible, Is.False);
+            Assert.That(result.Issues.Any(i =>
+                i.Keyword == "$ref" &&
+                i.InstancePath.Contains("additionalProperties")), Is.True);
+        });
+    }
+
+    [Test]
+    public void Adapt_SchemaValuedAdditionalProperties_WithAnyOf_Reports()
+    {
+        var schema = JsonNode.Parse("""
+            {
+                "type": "object",
+                "properties": {
+                    "id": { "type": "string" }
+                },
+                "required": ["id"],
+                "additionalProperties": {
+                    "anyOf": [
+                        { "type": "string" },
+                        { "type": "integer" }
+                    ]
+                }
+            }
+            """)!;
+
+        var adapter = new SchemaAdapter(NoAnyOfProfile);
+        var result = adapter.Adapt(schema, StrictPlan);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.IsCompatible, Is.False);
+            Assert.That(result.Issues.Any(i =>
+                i.Keyword == "anyOf" &&
+                i.InstancePath.Contains("additionalProperties")), Is.True);
+        });
+    }
+
+    // --- Finding 3: JSON Pointer escaping ---
+
+    [Test]
+    public void Adapt_PropertyNameWithTilde_EscapedInPath()
+    {
+        var schema = JsonNode.Parse("""
+            {
+                "type": "object",
+                "properties": {
+                    "a~b": { "$ref": "#/$defs/X" }
+                },
+                "required": ["a~b"],
+                "additionalProperties": false,
+                "$defs": {
+                    "X": {
+                        "type": "object",
+                        "properties": { "v": { "type": "string" } },
+                        "required": ["v"],
+                        "additionalProperties": false
+                    }
+                }
+            }
+            """)!;
+
+        var adapter = new SchemaAdapter(NoRefProfile);
+        var result = adapter.Adapt(schema, StrictPlan);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.IsCompatible, Is.False);
+            Assert.That(result.Issues.Any(i =>
+                i.InstancePath.Contains("a~0b")), Is.True,
+                "Tilde in property name must be escaped as ~0");
+        });
+    }
+
+    [Test]
+    public void Adapt_PropertyNameWithSlash_EscapedInPath()
+    {
+        var schema = JsonNode.Parse("""
+            {
+                "type": "object",
+                "properties": {
+                    "x/y": { "$ref": "#/$defs/Z" }
+                },
+                "required": ["x/y"],
+                "additionalProperties": false,
+                "$defs": {
+                    "Z": {
+                        "type": "object",
+                        "properties": { "v": { "type": "string" } },
+                        "required": ["v"],
+                        "additionalProperties": false
+                    }
+                }
+            }
+            """)!;
+
+        var adapter = new SchemaAdapter(NoRefProfile);
+        var result = adapter.Adapt(schema, StrictPlan);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.IsCompatible, Is.False);
+            Assert.That(result.Issues.Any(i =>
+                i.InstancePath.Contains("x~1y")), Is.True,
+                "Slash in property name must be escaped as ~1");
+        });
+    }
+
+    [Test]
+    public void Adapt_DefinitionNameWithSpecialChars_EscapedInPath()
+    {
+        var schema = JsonNode.Parse("""
+            {
+                "type": "object",
+                "properties": {
+                    "ref": { "$ref": "#/$defs/My~Type/V1" }
+                },
+                "required": ["ref"],
+                "additionalProperties": false,
+                "$defs": {
+                    "My~Type/V1": {
+                        "type": "object",
+                        "properties": {
+                            "value": { "type": "string" }
+                        },
+                        "required": ["value"]
+                    }
+                }
+            }
+            """)!;
+
+        var profile = new SchemaCapabilityProfile
+        {
+            RequiresAdditionalPropertiesFalse = true
+        };
+        var adapter = new SchemaAdapter(profile);
+        var result = adapter.Adapt(schema, StrictPlan);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.IsCompatible, Is.False);
+            Assert.That(result.Issues.Any(i =>
+                i.InstancePath.Contains("$defs/My~0Type~1V1")), Is.True,
+                "Definition name must escape ~ to ~0 and / to ~1");
+        });
+    }
+
+    // --- Finding 4: SupportsAnyOf=false catches nullable anyOf ---
+
+    [Test]
+    public void Adapt_NoAnyOf_NullableAnyOfPattern_ReportsAnyOfNotNullable()
+    {
+        var schema = JsonNode.Parse("""
+            {
+                "type": "object",
+                "properties": {
+                    "value": {
+                        "anyOf": [
+                            { "type": "string" },
+                            { "type": "null" }
+                        ]
+                    }
+                },
+                "required": ["value"],
+                "additionalProperties": false
+            }
+            """)!;
+
+        var noAnyOfButNullableOk = new SchemaCapabilityProfile
+        {
+            SupportsAnyOf = false,
+            SupportsNullableAnyOf = true
+        };
+        var adapter = new SchemaAdapter(noAnyOfButNullableOk);
+        var result = adapter.Adapt(schema, StrictPlan);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.IsCompatible, Is.False);
+            Assert.That(result.Issues.Any(i =>
+                i.Keyword == "anyOf" &&
+                i.Message == "Provider does not support anyOf."), Is.True,
+                "SupportsAnyOf=false must block all anyOf, even nullable patterns");
+        });
+    }
+
+    [Test]
+    public void Adapt_SupportsAnyOfTrue_NullableAnyOfFalse_ReportsNullablePattern()
+    {
+        var schema = JsonNode.Parse("""
+            {
+                "type": "object",
+                "properties": {
+                    "value": {
+                        "anyOf": [
+                            { "type": "string" },
+                            { "type": "null" }
+                        ]
+                    }
+                },
+                "required": ["value"],
+                "additionalProperties": false
+            }
+            """)!;
+
+        var profile = new SchemaCapabilityProfile
+        {
+            SupportsAnyOf = true,
+            SupportsNullableAnyOf = false
+        };
+        var adapter = new SchemaAdapter(profile);
+        var result = adapter.Adapt(schema, StrictPlan);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.IsCompatible, Is.False);
+            Assert.That(result.Issues.Any(i =>
+                i.Keyword == "anyOf" &&
+                i.Message.Contains("nullable anyOf")), Is.True);
+        });
+    }
+
+    // --- Finding 5: array-valued type and implicit object schemas ---
+
+    [Test]
+    public void Adapt_ArrayValuedType_DoesNotThrow()
+    {
+        var schema = JsonNode.Parse("""
+            {
+                "type": ["string", "null"]
+            }
+            """)!;
+
+        var adapter = new SchemaAdapter(StrictOpenAiLikeProfile);
+
+        Assert.DoesNotThrow(() => adapter.Adapt(schema, StrictPlan));
+    }
+
+    [Test]
+    public void Adapt_ArrayValuedTypeIncludingObject_AppliesObjectChecks()
+    {
+        var schema = JsonNode.Parse("""
+            {
+                "type": ["object", "null"],
+                "properties": {
+                    "name": { "type": "string" }
+                },
+                "required": ["name"]
+            }
+            """)!;
+
+        var profile = new SchemaCapabilityProfile
+        {
+            RequiresAdditionalPropertiesFalse = true
+        };
+        var adapter = new SchemaAdapter(profile);
+        var result = adapter.Adapt(schema, StrictPlan);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.IsCompatible, Is.False);
+            Assert.That(result.Issues.Any(i =>
+                i.Keyword == "additionalProperties"), Is.True,
+                "Object checks must apply when type array includes 'object'");
+        });
+    }
+
+    [Test]
+    public void Adapt_ImplicitObjectSchema_NoTypeButHasProperties_AppliesObjectChecks()
+    {
+        var schema = JsonNode.Parse("""
+            {
+                "properties": {
+                    "name": { "type": "string" }
+                },
+                "required": ["name"]
+            }
+            """)!;
+
+        var profile = new SchemaCapabilityProfile
+        {
+            RequiresAdditionalPropertiesFalse = true
+        };
+        var adapter = new SchemaAdapter(profile);
+        var result = adapter.Adapt(schema, StrictPlan);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.IsCompatible, Is.False);
+            Assert.That(result.Issues.Any(i =>
+                i.Keyword == "additionalProperties"), Is.True,
+                "Object checks must apply to implicit object schemas without explicit type");
+        });
+    }
+
+    [Test]
+    public void Adapt_ArrayValuedType_NoObjectInArray_SkipsObjectChecks()
+    {
+        var schema = JsonNode.Parse("""
+            {
+                "type": ["string", "integer"]
+            }
+            """)!;
+
+        var profile = new SchemaCapabilityProfile
+        {
+            RequiresAdditionalPropertiesFalse = true
+        };
+        var adapter = new SchemaAdapter(profile);
+        var result = adapter.Adapt(schema, StrictPlan);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.IsCompatible, Is.True);
+            Assert.That(result.Issues, Is.Empty,
+                "Non-object type array should not trigger object checks");
+        });
+    }
+
+    // --- Canonical input unchanged after all fixes ---
+
+    [Test]
+    public void Adapt_AllFixedScenarios_CanonicalInputUnchanged()
+    {
+        var canonical = JsonNode.Parse(CanonicalSchemaFixtures.TaggedPropertyChoiceSchema)!;
+        var originalJson = canonical.ToJsonString();
+
+        _ = new SchemaAdapter(NoConstProfile).Adapt(canonical, StrictPlan);
+        _ = new SchemaAdapter(NoAnyOfProfile).Adapt(canonical, StrictPlan);
+        _ = new SchemaAdapter(NoRefProfile).Adapt(canonical, StrictPlan);
+
+        Assert.That(canonical.ToJsonString(), Is.EqualTo(originalJson),
+            "Canonical input must remain unchanged after all adaptations");
+    }
 }
