@@ -43,6 +43,7 @@ public sealed class SchemaAdapter : ISchemaAdapter
         if (node is not JsonObject obj)
             return;
 
+        CheckUnsupportedKeywords(obj, path, issues);
         CheckConst(obj, path, issues);
         CheckRef(obj, path, issues);
         CheckAnyOf(obj, path, issues);
@@ -83,6 +84,18 @@ public sealed class SchemaAdapter : ISchemaAdapter
 
         foreach (var (name, value) in defsObj.Where(d => d.Value is not null))
             WalkNode(value!, $"{path}/{keyword}/{EscapeJsonPointer(name)}", issues);
+    }
+
+    private static void CheckUnsupportedKeywords(JsonObject obj, string path, List<ValidationDiagnostic> issues)
+    {
+        foreach (var key in obj.Select(p => p.Key).Where(k => !SupportedKeywords.IsRecognized(k)))
+        {
+            issues.Add(new ValidationDiagnostic(
+                path,
+                $"Unsupported keyword \"{key}\" is not recognized by the structured-output pipeline.",
+                $"{path}/{EscapeJsonPointer(key)}",
+                key));
+        }
     }
 
     private void CheckConst(JsonObject obj, string path, List<ValidationDiagnostic> issues)

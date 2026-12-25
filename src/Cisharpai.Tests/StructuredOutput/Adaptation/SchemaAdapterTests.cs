@@ -1043,4 +1043,252 @@ public class SchemaAdapterTests
         Assert.That(canonical.ToJsonString(), Is.EqualTo(originalJson),
             "Canonical input must remain unchanged after all adaptations");
     }
+
+    // --- Round 3: Unsupported keyword detection ---
+
+    [Test]
+    public void Adapt_RootUnsupportedKeyword_ReportsIncompatibility()
+    {
+        var schema = JsonNode.Parse("""
+            {
+                "type": "integer",
+                "minimum": 0
+            }
+            """)!;
+
+        var adapter = new SchemaAdapter(PermissiveProfile);
+        var result = adapter.Adapt(schema, StrictPlan);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.IsCompatible, Is.False);
+            Assert.That(result.Issues.Any(i =>
+                i.Keyword == "minimum" &&
+                i.SchemaPath == "/minimum" &&
+                i.Message.Contains("not recognized")), Is.True,
+                "Root-level unsupported keyword must be reported");
+        });
+    }
+
+    [Test]
+    public void Adapt_NestedUnsupportedKeyword_ReportsWithCorrectPath()
+    {
+        var schema = JsonNode.Parse("""
+            {
+                "type": "object",
+                "properties": {
+                    "age": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 150
+                    }
+                },
+                "required": ["age"],
+                "additionalProperties": false
+            }
+            """)!;
+
+        var adapter = new SchemaAdapter(PermissiveProfile);
+        var result = adapter.Adapt(schema, StrictPlan);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.IsCompatible, Is.False);
+            Assert.That(result.Issues.Any(i =>
+                i.Keyword == "minimum" &&
+                i.SchemaPath == "/properties/age/minimum"), Is.True,
+                "Nested unsupported keyword must report the full path");
+            Assert.That(result.Issues.Any(i =>
+                i.Keyword == "maximum" &&
+                i.SchemaPath == "/properties/age/maximum"), Is.True,
+                "Both unsupported keywords must be reported");
+        });
+    }
+
+    [Test]
+    public void Adapt_PropertyNamedMinimum_RemainsValid()
+    {
+        var schema = JsonNode.Parse("""
+            {
+                "type": "object",
+                "properties": {
+                    "minimum": { "type": "integer" }
+                },
+                "required": ["minimum"],
+                "additionalProperties": false
+            }
+            """)!;
+
+        var adapter = new SchemaAdapter(PermissiveProfile);
+        var result = adapter.Adapt(schema, StrictPlan);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.IsCompatible, Is.True,
+                "A property named 'minimum' is a property name, not a schema keyword");
+            Assert.That(result.Issues, Is.Empty);
+        });
+    }
+
+    [Test]
+    public void Adapt_DefinitionNamedAfterUnsupportedKeyword_RemainsValid()
+    {
+        var schema = JsonNode.Parse("""
+            {
+                "type": "object",
+                "properties": {
+                    "value": { "$ref": "#/$defs/minimum" }
+                },
+                "required": ["value"],
+                "additionalProperties": false,
+                "$defs": {
+                    "minimum": {
+                        "type": "integer"
+                    }
+                }
+            }
+            """)!;
+
+        var adapter = new SchemaAdapter(PermissiveProfile);
+        var result = adapter.Adapt(schema, StrictPlan);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.IsCompatible, Is.True,
+                "A definition named 'minimum' is a definition name, not a schema keyword");
+            Assert.That(result.Issues, Is.Empty);
+        });
+    }
+
+    [Test]
+    public void Adapt_LiteralDataInConstWithUnsupportedKeyNames_RemainsValid()
+    {
+        var schema = JsonNode.Parse("""
+            {
+                "type": "object",
+                "properties": {
+                    "config": {
+                        "const": { "minimum": 0, "pattern": ".*" }
+                    }
+                },
+                "required": ["config"],
+                "additionalProperties": false
+            }
+            """)!;
+
+        var adapter = new SchemaAdapter(PermissiveProfile);
+        var result = adapter.Adapt(schema, StrictPlan);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.IsCompatible, Is.True,
+                "Keys inside const literal data must not be treated as schema keywords");
+            Assert.That(result.Issues, Is.Empty);
+        });
+    }
+
+    [Test]
+    public void Adapt_LiteralDataInDefaultWithUnsupportedKeyNames_RemainsValid()
+    {
+        var schema = JsonNode.Parse("""
+            {
+                "type": "object",
+                "properties": {
+                    "config": {
+                        "type": "object",
+                        "default": { "minimum": 10, "maxLength": 255 },
+                        "properties": {
+                            "value": { "type": "integer" }
+                        },
+                        "required": ["value"],
+                        "additionalProperties": false
+                    }
+                },
+                "required": ["config"],
+                "additionalProperties": false
+            }
+            """)!;
+
+        var adapter = new SchemaAdapter(PermissiveProfile);
+        var result = adapter.Adapt(schema, StrictPlan);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.IsCompatible, Is.True,
+                "Keys inside default literal data must not be treated as schema keywords");
+            Assert.That(result.Issues, Is.Empty);
+        });
+    }
+
+    [Test]
+    public void Adapt_UnsupportedKeyword_PreservesOriginalSchema()
+    {
+        var original = JsonNode.Parse("""
+            {
+                "type": "integer",
+                "minimum": 0
+            }
+            """)!;
+        var originalJson = original.ToJsonString();
+
+        var adapter = new SchemaAdapter(PermissiveProfile);
+        _ = adapter.Adapt(original, StrictPlan);
+
+        Assert.That(original.ToJsonString(), Is.EqualTo(originalJson),
+            "Original schema must not be modified when unsupported keywords are found");
+    }
+
+    [Test]
+    public void Adapt_MultipleUnsupportedKeywords_ReportsAll()
+    {
+        var schema = JsonNode.Parse("""
+            {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 100,
+                "pattern": "^[a-z]+$"
+            }
+            """)!;
+
+        var adapter = new SchemaAdapter(PermissiveProfile);
+        var result = adapter.Adapt(schema, StrictPlan);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.IsCompatible, Is.False);
+            Assert.That(result.Issues.Count, Is.EqualTo(3));
+            Assert.That(result.Issues.Select(i => i.Keyword),
+                Is.EquivalentTo(new[] { "minLength", "maxLength", "pattern" }));
+        });
+    }
+
+    [Test]
+    public void Adapt_UnsupportedKeywordWithSpecialChars_EscapedInPath()
+    {
+        var schema = JsonNode.Parse("""
+            {
+                "type": "object",
+                "properties": {
+                    "x/y": {
+                        "type": "integer",
+                        "minimum": 0
+                    }
+                },
+                "required": ["x/y"],
+                "additionalProperties": false
+            }
+            """)!;
+
+        var adapter = new SchemaAdapter(PermissiveProfile);
+        var result = adapter.Adapt(schema, StrictPlan);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.IsCompatible, Is.False);
+            Assert.That(result.Issues.Any(i =>
+                i.Keyword == "minimum" &&
+                i.SchemaPath == "/properties/x~1y/minimum"), Is.True,
+                "Path must escape / in property name before appending keyword");
+        });
+    }
 }
