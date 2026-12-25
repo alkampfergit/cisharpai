@@ -463,7 +463,7 @@ public class StructuredOutputAttemptExecutorTests
         Assert.Multiple(() =>
         {
             Assert.That(originalRequest.Messages, Is.SameAs(messages));
-            Assert.That(originalRequest.Messages.Count, Is.EqualTo(1));
+            Assert.That(originalRequest.Messages, Has.Count.EqualTo(1));
             Assert.That(originalRequest.Messages[0].Content, Is.EqualTo("Extract the name"));
             Assert.That(originalRequest.Model, Is.EqualTo("test-model"));
             Assert.That(originalRequest.Temperature, Is.EqualTo(0.5));
