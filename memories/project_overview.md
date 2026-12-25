@@ -151,10 +151,14 @@ Consolidated package for all Azure AI services. Uses HttpClient directly (no SDK
   - `ISchemaGenerator` interface — GenerateSchema(Type, JsonSerializerOptions?).
   - `IOutputValidator` interface — Validate(JsonElement, JsonNode).
   - `ISchemaAdapter` interface + `SchemaAdaptationResult` record — Adapt(JsonNode, EnforcementPlan).
+  - `IEnforcementPlanResolver` interface — Resolve(SchemaEnforcement, SchemaAdaptationResult) → EnforcementPlan. Policy collaborator; Strict/Auto selection rules owned by concrete implementations.
   - `StructuredOutputDefaults` record — Integration connection point for SchemaGenerator, OutputValidator, SchemaAdapter, DefaultOptions.
 - Unit tests: `src/Cisharpai.Tests/StructuredOutput/PurchaseOrderSchemaTests.cs` — schema export and deserialization with a nested purchase order model.
 - Generation tests: `src/Cisharpai.Tests/StructuredOutput/Generation/JsonSchemaGeneratorTests.cs` — comprehensive tests: generic/runtime parity, nested objects/arrays, repeated types, enum wire values, renames/ignored members, presence vs nullability, unsupported converters, immutability proof, caller-options preservation, naming policies, canonical fixture comparison.
 - Generation fixtures: `src/Cisharpai.Tests/StructuredOutput/Generation/GenerationFixtureModels.cs` — test-only models for rename/ignore, nested arrays, multi-address, enum, unsupported/supported converters.
+- **`Attempts/`** — Single-attempt executor:
+  - `StructuredOutputAttemptExecutor` — Executes one structured-output attempt: preflight (generate, adapt, resolve plan), dispatch (with `with {}` copy), classify, parse, validate, bind. Takes IChatCompletionClient + ISchemaGenerator + ISchemaAdapter + IOutputValidator + IEnforcementPlanResolver collaborators. Three overloads: generic `<T>`, runtime `Type`, explicit `JsonNode` schema (returns `JsonElement`, no CLR binding). Rejects unsupported preflight with diagnostics and zero client calls.
+- Attempt tests: `src/Cisharpai.Tests/StructuredOutput/Attempts/StructuredOutputAttemptExecutorTests.cs` — 23 NSubstitute tests covering success, preflight rejection, provider failure, refusal, incomplete, JSON syntax error, schema mismatch, binding failure, cancellation, explicit schema, runtime type, source response preservation, original request immutability, and constructor validation.
 - Contract tests: `src/Cisharpai.Tests/StructuredOutput/Contracts/` — focused NUnit tests for each contract type.
 - **`src/Cisharpai.Tests/StructuredOutput/Fixtures/`** — Hand-authored test fixtures:
   - `FixtureModels.cs` — PurchaseOrder, identical-shaped LookupOrder/CancelOrder, NullabilityFixture, Company with local $ref, enum, object/base-class properties.
