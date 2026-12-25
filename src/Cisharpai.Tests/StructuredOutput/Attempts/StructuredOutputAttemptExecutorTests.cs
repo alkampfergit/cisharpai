@@ -1306,7 +1306,7 @@ public class StructuredOutputAttemptExecutorTests
         Assert.Multiple(() =>
         {
             Assert.That(capturedOptions, Is.Not.Null);
-            Assert.That(capturedOptions!.SchemaName!.Length, Is.LessThanOrEqualTo(64));
+            Assert.That(capturedOptions!.SchemaName, Has.Length.LessThanOrEqualTo(64));
             Assert.That(capturedOptions.SchemaName,
                 Does.Match(@"^[A-Za-z0-9_\-]{1,64}$"));
         });
