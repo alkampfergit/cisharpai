@@ -1,0 +1,205 @@
+using System.Text.Json.Nodes;
+using Cisharpai.StructuredOutput.Contracts;
+
+namespace Cisharpai.StructuredOutput.Adaptation;
+
+/// <summary>
+/// Adapts a canonical JSON schema for a specific provider capability profile.
+/// Each instance is bound to one profile; instantiate a separate adapter per profile.
+/// </summary>
+public sealed class SchemaAdapter : ISchemaAdapter
+{
+    private readonly SchemaCapabilityProfile _profile;
+
+    public SchemaAdapter(SchemaCapabilityProfile profile)
+    {
+        ArgumentNullException.ThrowIfNull(profile);
+        _profile = profile;
+    }
+
+    public SchemaAdaptationResult Adapt(JsonNode canonicalSchema, EnforcementPlan plan)
+    {
+        ArgumentNullException.ThrowIfNull(canonicalSchema);
+        ArgumentNullException.ThrowIfNull(plan);
+
+        var cloned = DeepClone(canonicalSchema);
+        var issues = new List<ValidationDiagnostic>();
+
+        WalkNode(cloned, "", issues);
+
+        return new SchemaAdaptationResult
+        {
+            AdaptedSchema = cloned,
+            IsCompatible = issues.Count == 0,
+            Issues = issues
+        };
+    }
+
+    private void WalkNode(JsonNode node, string path, List<ValidationDiagnostic> issues)
+    {
+        if (node is not JsonObject obj)
+            return;
+
+        CheckConst(obj);
+        CheckRef(obj, path, issues);
+        CheckAnyOf(obj, path, issues);
+        CheckObjectConstraints(obj, path, issues);
+
+        WalkChildProperties(obj, path, issues);
+        WalkChildItems(obj, path, issues);
+        WalkDefinitions(obj, "$defs", path, issues);
+        WalkDefinitions(obj, "definitions", path, issues);
+    }
+
+    private void WalkChildProperties(JsonObject obj, string path, List<ValidationDiagnostic> issues)
+    {
+        if (!obj.TryGetPropertyValue("properties", out var props) || props is not JsonObject propsObj)
+            return;
+
+        foreach (var (name, value) in propsObj.Where(p => p.Value is not null))
+            WalkNode(value!, $"{path}/properties/{name}", issues);
+    }
+
+    private void WalkChildItems(JsonObject obj, string path, List<ValidationDiagnostic> issues)
+    {
+        if (obj.TryGetPropertyValue("items", out var items) && items is not null)
+            WalkNode(items, $"{path}/items", issues);
+    }
+
+    private void WalkDefinitions(JsonObject obj, string keyword, string path, List<ValidationDiagnostic> issues)
+    {
+        if (!obj.TryGetPropertyValue(keyword, out var defs) || defs is not JsonObject defsObj)
+            return;
+
+        foreach (var (name, value) in defsObj.Where(d => d.Value is not null))
+            WalkNode(value!, $"{path}/{keyword}/{name}", issues);
+    }
+
+    private void CheckConst(JsonObject obj)
+    {
+        if (!obj.ContainsKey("const") || _profile.SupportsConst)
+            return;
+
+        var constValue = obj["const"];
+        obj.Remove("const");
+        obj["enum"] = new JsonArray(constValue is null ? null : JsonNode.Parse(constValue.ToJsonString()));
+    }
+
+    private void CheckRef(JsonObject obj, string path, List<ValidationDiagnostic> issues)
+    {
+        if (!obj.ContainsKey("$ref") || _profile.SupportsRef)
+            return;
+
+        var refValue = obj["$ref"]?.GetValue<string>() ?? "";
+        issues.Add(new ValidationDiagnostic(
+            path,
+            $"Provider does not support $ref; found reference to \"{refValue}\".",
+            $"{path}/$ref",
+            "$ref"));
+    }
+
+    private void CheckAnyOf(JsonObject obj, string path, List<ValidationDiagnostic> issues)
+    {
+        if (!obj.TryGetPropertyValue("anyOf", out var anyOfNode) || anyOfNode is not JsonArray anyOfArray)
+            return;
+
+        bool isNullablePattern = IsNullableAnyOfPattern(anyOfArray);
+
+        if (isNullablePattern && !_profile.SupportsNullableAnyOf)
+        {
+            issues.Add(new ValidationDiagnostic(
+                path,
+                "Provider does not support nullable anyOf pattern (anyOf with a \"type\": \"null\" branch).",
+                $"{path}/anyOf",
+                "anyOf"));
+            return;
+        }
+
+        if (!isNullablePattern && !_profile.SupportsAnyOf)
+        {
+            issues.Add(new ValidationDiagnostic(
+                path,
+                "Provider does not support anyOf.",
+                $"{path}/anyOf",
+                "anyOf"));
+            return;
+        }
+
+        for (int i = 0; i < anyOfArray.Count; i++)
+        {
+            if (anyOfArray[i] is { } branch)
+                WalkNode(branch, $"{path}/anyOf/{i}", issues);
+        }
+    }
+
+    private void CheckObjectConstraints(JsonObject obj, string path, List<ValidationDiagnostic> issues)
+    {
+        var typeNode = obj["type"];
+        if (typeNode is null || typeNode.GetValue<string>() != "object")
+            return;
+
+        CheckAdditionalProperties(obj, path, issues);
+        CheckAllPropertiesRequired(obj, path, issues);
+    }
+
+    private void CheckAdditionalProperties(JsonObject obj, string path, List<ValidationDiagnostic> issues)
+    {
+        if (!_profile.RequiresAdditionalPropertiesFalse)
+            return;
+
+        if (obj.TryGetPropertyValue("additionalProperties", out var ap) &&
+            ap is JsonValue apVal &&
+            !apVal.GetValue<bool>())
+            return;
+
+        issues.Add(new ValidationDiagnostic(
+            path,
+            "Provider requires \"additionalProperties\": false on every object.",
+            $"{path}/additionalProperties",
+            "additionalProperties"));
+    }
+
+    private void CheckAllPropertiesRequired(JsonObject obj, string path, List<ValidationDiagnostic> issues)
+    {
+        if (!_profile.RequiresAllPropertiesRequired)
+            return;
+
+        if (!obj.TryGetPropertyValue("properties", out var props) || props is not JsonObject propsObj)
+            return;
+
+        var definedProperties = propsObj.Select(p => p.Key).ToHashSet(StringComparer.Ordinal);
+
+        var requiredArray = obj["required"] as JsonArray;
+        var requiredProperties = requiredArray?
+            .Select(r => r?.GetValue<string>())
+            .Where(r => r is not null)
+            .ToHashSet(StringComparer.Ordinal) ?? [];
+
+        var missing = definedProperties.Except(requiredProperties).OrderBy(p => p, StringComparer.Ordinal).ToList();
+        if (missing.Count > 0)
+        {
+            issues.Add(new ValidationDiagnostic(
+                path,
+                $"Provider requires all properties in \"required\". Missing: {string.Join(", ", missing)}.",
+                $"{path}/required",
+                "required"));
+        }
+    }
+
+    private static bool IsNullableAnyOfPattern(JsonArray anyOfArray)
+    {
+        if (anyOfArray.Count != 2)
+            return false;
+
+        return anyOfArray.Any(branch =>
+            branch is JsonObject branchObj &&
+            branchObj.TryGetPropertyValue("type", out var typeNode) &&
+            typeNode is JsonValue tv &&
+            tv.GetValue<string>() == "null");
+    }
+
+    private static JsonNode DeepClone(JsonNode node)
+    {
+        return JsonNode.Parse(node.ToJsonString())!;
+    }
+}
