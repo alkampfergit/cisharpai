@@ -766,6 +766,105 @@ public class StructuredOutputAttemptExecutorTests
         Assert.That(capturedOptions, Is.SameAs(JsonSerializerOptions.Default));
     }
 
+    [Test]
+    public async Task Generic_CallerMutatesSerializerOptionsDuringAwait_BindUsesOriginalSettings()
+    {
+        var callerOptions = new JsonSerializerOptions { PropertyNameCaseInsensitive = true };
+
+        _generator.GenerateSchema(Arg.Any<Type>(), Arg.Any<JsonSerializerOptions?>())
+            .Returns(TestSchema);
+
+        _jsonOutputFeature.GetChatCompletionWithJsonOutputAsync(
+                Arg.Any<ChatCompletionRequest>(), Arg.Any<JsonOutputOptions>(),
+                Arg.Any<CancellationToken>())
+            .Returns(_ =>
+            {
+                callerOptions.PropertyNameCaseInsensitive = false;
+                callerOptions.WriteIndented = true;
+                return new ChatCompletionResponse(
+                    Content: """{"name":"Alice"}""", Model: "test",
+                    PromptTokens: 10, CompletionTokens: 20, IsSuccess: true);
+            });
+
+        var result = await _executor.ExecuteAsync<TestDto>(
+            CreateRequest(), new StructuredOutputOptions { SerializerOptions = callerOptions });
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.IsSuccess, Is.True);
+            Assert.That(result.Value!.Name, Is.EqualTo("Alice"));
+            Assert.That(callerOptions.PropertyNameCaseInsensitive, Is.False);
+            Assert.That(callerOptions.WriteIndented, Is.True);
+        });
+    }
+
+    [Test]
+    public async Task RuntimeType_CallerMutatesSerializerOptionsDuringAwait_BindUsesOriginalSettings()
+    {
+        var callerOptions = new JsonSerializerOptions { PropertyNameCaseInsensitive = true };
+
+        _generator.GenerateSchema(Arg.Any<Type>(), Arg.Any<JsonSerializerOptions?>())
+            .Returns(TestSchema);
+
+        _jsonOutputFeature.GetChatCompletionWithJsonOutputAsync(
+                Arg.Any<ChatCompletionRequest>(), Arg.Any<JsonOutputOptions>(),
+                Arg.Any<CancellationToken>())
+            .Returns(_ =>
+            {
+                callerOptions.PropertyNameCaseInsensitive = false;
+                callerOptions.WriteIndented = true;
+                return new ChatCompletionResponse(
+                    Content: """{"name":"Charlie"}""", Model: "test",
+                    PromptTokens: 10, CompletionTokens: 20, IsSuccess: true);
+            });
+
+        var result = await _executor.ExecuteAsync(
+            CreateRequest(), typeof(TestDto),
+            new StructuredOutputOptions { SerializerOptions = callerOptions });
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.IsSuccess, Is.True);
+            Assert.That(result.Value, Is.InstanceOf<TestDto>());
+            Assert.That(((TestDto)result.Value!).Name, Is.EqualTo("Charlie"));
+            Assert.That(callerOptions.PropertyNameCaseInsensitive, Is.False);
+            Assert.That(callerOptions.WriteIndented, Is.True);
+        });
+    }
+
+    [Test]
+    public async Task Generic_CallerOptionsRemainWritableAfterCompletion()
+    {
+        var callerOptions = new JsonSerializerOptions { PropertyNameCaseInsensitive = true };
+        ConfigureClientResponse("""{"Name":"Alice"}""");
+
+        await _executor.ExecuteAsync<TestDto>(
+            CreateRequest(), new StructuredOutputOptions { SerializerOptions = callerOptions });
+
+        Assert.DoesNotThrow(() =>
+        {
+            callerOptions.WriteIndented = true;
+            callerOptions.PropertyNameCaseInsensitive = false;
+        });
+    }
+
+    [Test]
+    public async Task RuntimeType_CallerOptionsRemainWritableAfterCompletion()
+    {
+        var callerOptions = new JsonSerializerOptions { PropertyNameCaseInsensitive = true };
+        ConfigureClientResponse("""{"Name":"Alice"}""");
+
+        await _executor.ExecuteAsync(
+            CreateRequest(), typeof(TestDto),
+            new StructuredOutputOptions { SerializerOptions = callerOptions });
+
+        Assert.DoesNotThrow(() =>
+        {
+            callerOptions.WriteIndented = true;
+            callerOptions.PropertyNameCaseInsensitive = false;
+        });
+    }
+
     #endregion
 
     #region Deep-clone explicit schema

@@ -40,7 +40,9 @@ public sealed class StructuredOutputAttemptExecutor
     {
         ct.ThrowIfCancellationRequested();
 
-        var serializerOptions = options.SerializerOptions ?? JsonSerializerOptions.Default;
+        var serializerOptions = options.SerializerOptions is { } callerOptions
+            ? new JsonSerializerOptions(callerOptions)
+            : JsonSerializerOptions.Default;
         var canonicalSchema = GenerateSchema(typeof(T), options, serializerOptions);
         var (plan, adaptationResult) = ResolvePlan(options.Enforcement, canonicalSchema);
 
@@ -77,7 +79,9 @@ public sealed class StructuredOutputAttemptExecutor
     {
         ct.ThrowIfCancellationRequested();
 
-        var serializerOptions = options.SerializerOptions ?? JsonSerializerOptions.Default;
+        var serializerOptions = options.SerializerOptions is { } callerOptions
+            ? new JsonSerializerOptions(callerOptions)
+            : JsonSerializerOptions.Default;
         var canonicalSchema = GenerateSchema(targetType, options, serializerOptions);
         var (plan, adaptationResult) = ResolvePlan(options.Enforcement, canonicalSchema);
 
