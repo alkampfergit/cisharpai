@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Cisharpai.Features.Chat;
 using Cisharpai.Models;
 using Cisharpai.StructuredOutput.Contracts;
 
@@ -37,15 +38,26 @@ public sealed class StructuredOutputAttemptExecutor
         StructuredOutputOptions options,
         CancellationToken ct = default)
     {
-        var canonicalSchema = GenerateSchema(typeof(T), options);
-        var plan = ResolvePlan(options.Enforcement, canonicalSchema);
+        ct.ThrowIfCancellationRequested();
+
+        var serializerOptions = options.SerializerOptions ?? JsonSerializerOptions.Default;
+        var canonicalSchema = GenerateSchema(typeof(T), options, serializerOptions);
+        var (plan, adaptationResult) = ResolvePlan(options.Enforcement, canonicalSchema);
 
         if (!plan.IsSupported)
-            return PreflightRejection<T>(plan);
+            return PreflightRejection<T>(plan, adaptationResult.Issues);
+
+        var dispatchRejection = ValidateDispatchCapability(plan);
+        if (dispatchRejection is not null)
+            return PreflightRejection<T>(
+                plan with { IsSupported = false, RejectionReason = dispatchRejection },
+                adaptationResult.Issues);
 
         ct.ThrowIfCancellationRequested();
 
-        var response = await DispatchAsync(request, ct).ConfigureAwait(false);
+        var schemaName = options.SchemaName ?? typeof(T).Name;
+        var response = await DispatchAsync(request, plan, adaptationResult, schemaName, ct)
+            .ConfigureAwait(false);
 
         ct.ThrowIfCancellationRequested();
 
@@ -54,7 +66,7 @@ public sealed class StructuredOutputAttemptExecutor
         if (outcome != AttemptOutcome.Success)
             return BuildFailure<T>(outcome, plan, response, rawJson, diagnostics);
 
-        return Bind<T>(response, plan, rawJson!, options.SerializerOptions);
+        return Bind<T>(response, plan, rawJson!, serializerOptions);
     }
 
     public async Task<StructuredOutputResult<object>> ExecuteAsync(
@@ -63,15 +75,26 @@ public sealed class StructuredOutputAttemptExecutor
         StructuredOutputOptions options,
         CancellationToken ct = default)
     {
-        var canonicalSchema = GenerateSchema(targetType, options);
-        var plan = ResolvePlan(options.Enforcement, canonicalSchema);
+        ct.ThrowIfCancellationRequested();
+
+        var serializerOptions = options.SerializerOptions ?? JsonSerializerOptions.Default;
+        var canonicalSchema = GenerateSchema(targetType, options, serializerOptions);
+        var (plan, adaptationResult) = ResolvePlan(options.Enforcement, canonicalSchema);
 
         if (!plan.IsSupported)
-            return PreflightRejection<object>(plan);
+            return PreflightRejection<object>(plan, adaptationResult.Issues);
+
+        var dispatchRejection = ValidateDispatchCapability(plan);
+        if (dispatchRejection is not null)
+            return PreflightRejection<object>(
+                plan with { IsSupported = false, RejectionReason = dispatchRejection },
+                adaptationResult.Issues);
 
         ct.ThrowIfCancellationRequested();
 
-        var response = await DispatchAsync(request, ct).ConfigureAwait(false);
+        var schemaName = options.SchemaName ?? targetType.Name;
+        var response = await DispatchAsync(request, plan, adaptationResult, schemaName, ct)
+            .ConfigureAwait(false);
 
         ct.ThrowIfCancellationRequested();
 
@@ -80,7 +103,7 @@ public sealed class StructuredOutputAttemptExecutor
         if (outcome != AttemptOutcome.Success)
             return BuildFailure<object>(outcome, plan, response, rawJson, diagnostics);
 
-        return BindRuntime(response, plan, rawJson!, targetType, options.SerializerOptions);
+        return BindRuntime(response, plan, rawJson!, targetType, serializerOptions);
     }
 
     public async Task<StructuredOutputResult<JsonElement>> ExecuteAsync(
@@ -89,19 +112,30 @@ public sealed class StructuredOutputAttemptExecutor
         StructuredOutputOptions options,
         CancellationToken ct = default)
     {
-        var plan = ResolvePlan(options.Enforcement, explicitSchema);
+        ct.ThrowIfCancellationRequested();
+
+        var schemaSnapshot = explicitSchema.DeepClone();
+        var (plan, adaptationResult) = ResolvePlan(options.Enforcement, schemaSnapshot);
         plan = plan with { LibraryDeserializes = false };
 
         if (!plan.IsSupported)
-            return PreflightRejection<JsonElement>(plan);
+            return PreflightRejection<JsonElement>(plan, adaptationResult.Issues);
+
+        var dispatchRejection = ValidateDispatchCapability(plan);
+        if (dispatchRejection is not null)
+            return PreflightRejection<JsonElement>(
+                plan with { IsSupported = false, RejectionReason = dispatchRejection },
+                adaptationResult.Issues);
 
         ct.ThrowIfCancellationRequested();
 
-        var response = await DispatchAsync(request, ct).ConfigureAwait(false);
+        var schemaName = options.SchemaName ?? "Schema";
+        var response = await DispatchAsync(request, plan, adaptationResult, schemaName, ct)
+            .ConfigureAwait(false);
 
         ct.ThrowIfCancellationRequested();
 
-        var (outcome, rawJson, diagnostics) = ClassifyAndParse(response, plan, explicitSchema);
+        var (outcome, rawJson, diagnostics) = ClassifyAndParse(response, plan, schemaSnapshot);
 
         if (outcome != AttemptOutcome.Success)
             return BuildFailure<JsonElement>(outcome, plan, response, rawJson, diagnostics);
@@ -114,30 +148,86 @@ public sealed class StructuredOutputAttemptExecutor
             attempt);
     }
 
-    private JsonNode GenerateSchema(Type type, StructuredOutputOptions options)
+    private JsonNode GenerateSchema(
+        Type type, StructuredOutputOptions options, JsonSerializerOptions serializerOptions)
     {
         if (options.ExplicitSchema is not null)
             return JsonNode.Parse(options.ExplicitSchema)!;
 
-        return _generator.GenerateSchema(type, options.SerializerOptions);
+        return _generator.GenerateSchema(type, serializerOptions);
     }
 
-    private EnforcementPlan ResolvePlan(SchemaEnforcement requestedMode, JsonNode canonicalSchema)
+    private (EnforcementPlan Plan, SchemaAdaptationResult AdaptationResult) ResolvePlan(
+        SchemaEnforcement requestedMode, JsonNode canonicalSchema)
     {
         var adaptationResult = _adapter.Adapt(canonicalSchema, new EnforcementPlan
         {
             RequestedMode = requestedMode,
             EffectiveMode = requestedMode
         });
-        return _planResolver.Resolve(requestedMode, adaptationResult);
+        var plan = _planResolver.Resolve(requestedMode, adaptationResult);
+        return (plan, adaptationResult);
+    }
+
+    private string? ValidateDispatchCapability(EnforcementPlan plan)
+    {
+        switch (plan.EffectiveMode)
+        {
+            case SchemaEnforcement.Strict:
+            case SchemaEnforcement.JsonMode:
+                if (_client.Features.Get<IJsonOutputFeature>() is null)
+                    return $"Client does not support IJsonOutputFeature required for {plan.EffectiveMode} mode";
+                return null;
+            case SchemaEnforcement.Prompt:
+                return null;
+            default:
+                return $"Unsupported effective mode: {plan.EffectiveMode}";
+        }
     }
 
     private async Task<ChatCompletionResponse> DispatchAsync(
         ChatCompletionRequest request,
+        EnforcementPlan plan,
+        SchemaAdaptationResult adaptationResult,
+        string schemaName,
         CancellationToken ct)
     {
         var dispatchRequest = request with { };
-        return await _client.GetChatCompletionAsync(dispatchRequest, ct).ConfigureAwait(false);
+
+        switch (plan.EffectiveMode)
+        {
+            case SchemaEnforcement.Strict:
+            {
+                var jsonFeature = _client.Features.Get<IJsonOutputFeature>()!;
+                var jsonOptions = new JsonOutputOptions(
+                    JsonOutputMode.JsonSchema,
+                    SchemaName: schemaName,
+                    JsonSchema: adaptationResult.AdaptedSchema.ToJsonString(),
+                    Strict: true);
+                return await jsonFeature.GetChatCompletionWithJsonOutputAsync(
+                    dispatchRequest, jsonOptions, ct).ConfigureAwait(false);
+            }
+            case SchemaEnforcement.JsonMode:
+            {
+                var jsonFeature = _client.Features.Get<IJsonOutputFeature>()!;
+                var jsonOptions = new JsonOutputOptions(JsonOutputMode.JsonMode);
+                return await jsonFeature.GetChatCompletionWithJsonOutputAsync(
+                    dispatchRequest, jsonOptions, ct).ConfigureAwait(false);
+            }
+            case SchemaEnforcement.Prompt:
+            {
+                var schemaInstruction = new LlmMessage(
+                    LlmRole.System,
+                    $"Respond with valid JSON conforming to this schema:\n{adaptationResult.AdaptedSchema.ToJsonString()}");
+                var messages = new List<LlmMessage>(dispatchRequest.Messages) { schemaInstruction };
+                dispatchRequest = dispatchRequest with { Messages = messages.AsReadOnly() };
+                return await _client.GetChatCompletionAsync(dispatchRequest, ct)
+                    .ConfigureAwait(false);
+            }
+            default:
+                throw new InvalidOperationException(
+                    $"Cannot dispatch for effective mode: {plan.EffectiveMode}");
+        }
     }
 
     private (AttemptOutcome outcome, string? rawJson, IReadOnlyList<ValidationDiagnostic> diagnostics)
@@ -160,9 +250,13 @@ public sealed class StructuredOutputAttemptExecutor
             using var doc = JsonDocument.Parse(rawJson);
             parsed = doc.RootElement.Clone();
         }
-        catch (JsonException)
+        catch (JsonException ex)
         {
-            return (AttemptOutcome.JsonSyntaxError, rawJson, []);
+            var syntaxDiagnostics = new List<ValidationDiagnostic>
+            {
+                new("$", ex.Message)
+            }.AsReadOnly();
+            return (AttemptOutcome.JsonSyntaxError, rawJson, syntaxDiagnostics);
         }
 
         if (plan.LibraryValidatesSchema)
@@ -175,20 +269,23 @@ public sealed class StructuredOutputAttemptExecutor
         return (AttemptOutcome.Success, rawJson, []);
     }
 
-    private static StructuredOutputResult<T> PreflightRejection<T>(EnforcementPlan plan)
+    private static StructuredOutputResult<T> PreflightRejection<T>(
+        EnforcementPlan plan,
+        IReadOnlyList<ValidationDiagnostic> adaptationIssues)
     {
-        var diagnostics = plan.RejectionReason is not null
-            ? new List<ValidationDiagnostic>
-            {
-                new("$", plan.RejectionReason)
-            }.AsReadOnly()
+        var diagnostics = new List<ValidationDiagnostic>(adaptationIssues);
+        if (plan.RejectionReason is not null)
+            diagnostics.Add(new ValidationDiagnostic("$", plan.RejectionReason));
+
+        var readOnly = diagnostics.Count > 0
+            ? diagnostics.AsReadOnly()
             : (IReadOnlyList<ValidationDiagnostic>)[];
 
         return StructuredOutputResult<T>.Failed(
             AttemptOutcome.ProviderFailure,
             plan.EffectiveMode,
             attempts: [],
-            diagnostics: diagnostics,
+            diagnostics: readOnly,
             errorMessage: plan.RejectionReason);
     }
 
@@ -214,11 +311,11 @@ public sealed class StructuredOutputAttemptExecutor
         ChatCompletionResponse response,
         EnforcementPlan plan,
         string rawJson,
-        JsonSerializerOptions? serializerOptions)
+        JsonSerializerOptions serializerOptions)
     {
         try
         {
-            var value = JsonSerializer.Deserialize<T>(rawJson, serializerOptions ?? JsonSerializerOptions.Default);
+            var value = JsonSerializer.Deserialize<T>(rawJson, serializerOptions);
             var attempt = BuildAttempt(AttemptOutcome.Success, plan, response, rawJson, []);
             return StructuredOutputResult<T>.Successful(value!, plan.EffectiveMode, attempt);
         }
@@ -243,11 +340,11 @@ public sealed class StructuredOutputAttemptExecutor
         EnforcementPlan plan,
         string rawJson,
         Type targetType,
-        JsonSerializerOptions? serializerOptions)
+        JsonSerializerOptions serializerOptions)
     {
         try
         {
-            var value = JsonSerializer.Deserialize(rawJson, targetType, serializerOptions ?? JsonSerializerOptions.Default);
+            var value = JsonSerializer.Deserialize(rawJson, targetType, serializerOptions);
             var attempt = BuildAttempt(AttemptOutcome.Success, plan, response, rawJson, []);
             return StructuredOutputResult<object>.Successful(value!, plan.EffectiveMode, attempt);
         }

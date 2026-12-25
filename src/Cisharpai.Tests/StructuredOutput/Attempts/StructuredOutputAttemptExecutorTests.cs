@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Cisharpai.Features.Chat;
 using Cisharpai.Models;
 using Cisharpai.StructuredOutput.Attempts;
 using Cisharpai.StructuredOutput.Contracts;
@@ -11,6 +12,7 @@ namespace Cisharpai.Tests.StructuredOutput.Attempts;
 public class StructuredOutputAttemptExecutorTests
 {
     private IChatCompletionClient _client = null!;
+    private IJsonOutputFeature _jsonOutputFeature = null!;
     private ISchemaGenerator _generator = null!;
     private ISchemaAdapter _adapter = null!;
     private IOutputValidator _validator = null!;
@@ -42,6 +44,9 @@ public class StructuredOutputAttemptExecutorTests
     public void SetUp()
     {
         _client = Substitute.For<IChatCompletionClient>();
+        _jsonOutputFeature = Substitute.For<IJsonOutputFeature>();
+        _client.Features.Get<IJsonOutputFeature>().Returns(_jsonOutputFeature);
+
         _generator = Substitute.For<ISchemaGenerator>();
         _adapter = Substitute.For<ISchemaAdapter>();
         _validator = Substitute.For<IOutputValidator>();
@@ -79,8 +84,9 @@ public class StructuredOutputAttemptExecutorTests
             Assert.That(result.Attempts, Has.Count.EqualTo(1));
             Assert.That(result.EffectiveMode, Is.EqualTo(SchemaEnforcement.Strict));
         });
-        await _client.Received(1).GetChatCompletionAsync(
-            Arg.Any<ChatCompletionRequest>(), Arg.Any<CancellationToken>());
+        await _jsonOutputFeature.Received(1).GetChatCompletionWithJsonOutputAsync(
+            Arg.Any<ChatCompletionRequest>(), Arg.Any<JsonOutputOptions>(),
+            Arg.Any<CancellationToken>());
     }
 
     #endregion
@@ -104,6 +110,9 @@ public class StructuredOutputAttemptExecutorTests
             Assert.That(result.Diagnostics, Has.Count.GreaterThan(0));
             Assert.That(result.ErrorMessage, Is.EqualTo("Unsupported schema keyword: $ref"));
         });
+        await _jsonOutputFeature.DidNotReceive().GetChatCompletionWithJsonOutputAsync(
+            Arg.Any<ChatCompletionRequest>(), Arg.Any<JsonOutputOptions>(),
+            Arg.Any<CancellationToken>());
         await _client.DidNotReceive().GetChatCompletionAsync(
             Arg.Any<ChatCompletionRequest>(), Arg.Any<CancellationToken>());
     }
@@ -115,7 +124,9 @@ public class StructuredOutputAttemptExecutorTests
     [Test]
     public async Task Generic_ProviderReturnsError_ReturnsProviderFailure()
     {
-        _client.GetChatCompletionAsync(Arg.Any<ChatCompletionRequest>(), Arg.Any<CancellationToken>())
+        _jsonOutputFeature.GetChatCompletionWithJsonOutputAsync(
+                Arg.Any<ChatCompletionRequest>(), Arg.Any<JsonOutputOptions>(),
+                Arg.Any<CancellationToken>())
             .Returns(ChatCompletionResponse.Error("Rate limit exceeded"));
 
         var result = await _executor.ExecuteAsync<TestDto>(
@@ -128,8 +139,9 @@ public class StructuredOutputAttemptExecutorTests
             Assert.That(result.Attempts, Has.Count.EqualTo(1));
             Assert.That(result.ErrorMessage, Is.EqualTo("Rate limit exceeded"));
         });
-        await _client.Received(1).GetChatCompletionAsync(
-            Arg.Any<ChatCompletionRequest>(), Arg.Any<CancellationToken>());
+        await _jsonOutputFeature.Received(1).GetChatCompletionWithJsonOutputAsync(
+            Arg.Any<ChatCompletionRequest>(), Arg.Any<JsonOutputOptions>(),
+            Arg.Any<CancellationToken>());
     }
 
     #endregion
@@ -254,6 +266,9 @@ public class StructuredOutputAttemptExecutorTests
             await _executor.ExecuteAsync<TestDto>(
                 CreateRequest(), new StructuredOutputOptions(), cts.Token));
 
+        _jsonOutputFeature.DidNotReceive().GetChatCompletionWithJsonOutputAsync(
+            Arg.Any<ChatCompletionRequest>(), Arg.Any<JsonOutputOptions>(),
+            Arg.Any<CancellationToken>());
         _client.DidNotReceive().GetChatCompletionAsync(
             Arg.Any<ChatCompletionRequest>(), Arg.Any<CancellationToken>());
     }
@@ -263,8 +278,10 @@ public class StructuredOutputAttemptExecutorTests
     {
         using var cts = new CancellationTokenSource();
 
-        _client.GetChatCompletionAsync(Arg.Any<ChatCompletionRequest>(), Arg.Any<CancellationToken>())
-            .Returns(callInfo =>
+        _jsonOutputFeature.GetChatCompletionWithJsonOutputAsync(
+                Arg.Any<ChatCompletionRequest>(), Arg.Any<JsonOutputOptions>(),
+                Arg.Any<CancellationToken>())
+            .Returns(_ =>
             {
                 cts.Cancel();
                 return new ChatCompletionResponse(
@@ -279,8 +296,9 @@ public class StructuredOutputAttemptExecutorTests
             await _executor.ExecuteAsync<TestDto>(
                 CreateRequest(), new StructuredOutputOptions(), cts.Token));
 
-        _client.Received(1).GetChatCompletionAsync(
-            Arg.Any<ChatCompletionRequest>(), Arg.Any<CancellationToken>());
+        _jsonOutputFeature.Received(1).GetChatCompletionWithJsonOutputAsync(
+            Arg.Any<ChatCompletionRequest>(), Arg.Any<JsonOutputOptions>(),
+            Arg.Any<CancellationToken>());
     }
 
     #endregion
@@ -325,6 +343,9 @@ public class StructuredOutputAttemptExecutorTests
             Assert.That(result.Outcome, Is.EqualTo(AttemptOutcome.ProviderFailure));
             Assert.That(result.Attempts, Is.Empty);
         });
+        await _jsonOutputFeature.DidNotReceive().GetChatCompletionWithJsonOutputAsync(
+            Arg.Any<ChatCompletionRequest>(), Arg.Any<JsonOutputOptions>(),
+            Arg.Any<CancellationToken>());
         await _client.DidNotReceive().GetChatCompletionAsync(
             Arg.Any<ChatCompletionRequest>(), Arg.Any<CancellationToken>());
     }
@@ -366,6 +387,9 @@ public class StructuredOutputAttemptExecutorTests
             Assert.That(result.IsSuccess, Is.False);
             Assert.That(result.Attempts, Is.Empty);
         });
+        await _jsonOutputFeature.DidNotReceive().GetChatCompletionWithJsonOutputAsync(
+            Arg.Any<ChatCompletionRequest>(), Arg.Any<JsonOutputOptions>(),
+            Arg.Any<CancellationToken>());
         await _client.DidNotReceive().GetChatCompletionAsync(
             Arg.Any<ChatCompletionRequest>(), Arg.Any<CancellationToken>());
     }
@@ -396,7 +420,9 @@ public class StructuredOutputAttemptExecutorTests
     [Test]
     public async Task SourceResponse_IsPreservedOnFailureAttempt()
     {
-        _client.GetChatCompletionAsync(Arg.Any<ChatCompletionRequest>(), Arg.Any<CancellationToken>())
+        _jsonOutputFeature.GetChatCompletionWithJsonOutputAsync(
+                Arg.Any<ChatCompletionRequest>(), Arg.Any<JsonOutputOptions>(),
+                Arg.Any<CancellationToken>())
             .Returns(ChatCompletionResponse.Error("Server error", """{"error":"internal"}"""));
 
         var result = await _executor.ExecuteAsync<TestDto>(
@@ -472,8 +498,9 @@ public class StructuredOutputAttemptExecutorTests
                 Is.EqualTo("value"));
             Assert.That(originalRequest, Is.EqualTo(requestCopy));
         });
-        await _client.Received(1).GetChatCompletionAsync(
-            Arg.Any<ChatCompletionRequest>(), Arg.Any<CancellationToken>());
+        await _jsonOutputFeature.Received(1).GetChatCompletionWithJsonOutputAsync(
+            Arg.Any<ChatCompletionRequest>(), Arg.Any<JsonOutputOptions>(),
+            Arg.Any<CancellationToken>());
     }
 
     #endregion
@@ -517,6 +544,347 @@ public class StructuredOutputAttemptExecutorTests
 
     #endregion
 
+    #region Dispatch per plan mode
+
+    [Test]
+    public async Task Strict_DispatchesViaJsonFeature_WithJsonSchemaOptions()
+    {
+        const string json = """{"Name":"Strict"}""";
+        JsonOutputOptions? capturedOptions = null;
+        ChatCompletionRequest? capturedRequest = null;
+        _jsonOutputFeature.GetChatCompletionWithJsonOutputAsync(
+                Arg.Do<ChatCompletionRequest>(r => capturedRequest = r),
+                Arg.Do<JsonOutputOptions>(o => capturedOptions = o),
+                Arg.Any<CancellationToken>())
+            .Returns(new ChatCompletionResponse(
+                Content: json, Model: "test", PromptTokens: 10,
+                CompletionTokens: 20, IsSuccess: true));
+
+        var originalRequest = CreateRequest();
+        var result = await _executor.ExecuteAsync<TestDto>(
+            originalRequest, new StructuredOutputOptions());
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.IsSuccess, Is.True);
+            Assert.That(capturedOptions, Is.Not.Null);
+            Assert.That(capturedOptions!.Mode, Is.EqualTo(JsonOutputMode.JsonSchema));
+            Assert.That(capturedOptions.SchemaName, Is.EqualTo(nameof(TestDto)));
+            Assert.That(capturedOptions.JsonSchema, Is.Not.Null);
+            Assert.That(capturedOptions.Strict, Is.True);
+            Assert.That(capturedRequest, Is.Not.SameAs(originalRequest));
+        });
+        await _jsonOutputFeature.Received(1).GetChatCompletionWithJsonOutputAsync(
+            Arg.Any<ChatCompletionRequest>(), Arg.Any<JsonOutputOptions>(),
+            Arg.Any<CancellationToken>());
+    }
+
+    [Test]
+    public async Task JsonMode_DispatchesViaJsonFeature_WithJsonModeOptions()
+    {
+        const string json = """{"Name":"JM"}""";
+        var jsonModePlan = SupportedPlan with
+        {
+            RequestedMode = SchemaEnforcement.JsonMode,
+            EffectiveMode = SchemaEnforcement.JsonMode,
+            ProviderEnforcesSchema = false
+        };
+        _planResolver.Resolve(Arg.Any<SchemaEnforcement>(), Arg.Any<SchemaAdaptationResult>())
+            .Returns(jsonModePlan);
+
+        JsonOutputOptions? capturedOptions = null;
+        _jsonOutputFeature.GetChatCompletionWithJsonOutputAsync(
+                Arg.Any<ChatCompletionRequest>(),
+                Arg.Do<JsonOutputOptions>(o => capturedOptions = o),
+                Arg.Any<CancellationToken>())
+            .Returns(new ChatCompletionResponse(
+                Content: json, Model: "test", PromptTokens: 10,
+                CompletionTokens: 20, IsSuccess: true));
+
+        var result = await _executor.ExecuteAsync<TestDto>(
+            CreateRequest(), new StructuredOutputOptions());
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.IsSuccess, Is.True);
+            Assert.That(capturedOptions, Is.Not.Null);
+            Assert.That(capturedOptions!.Mode, Is.EqualTo(JsonOutputMode.JsonMode));
+        });
+        await _jsonOutputFeature.Received(1).GetChatCompletionWithJsonOutputAsync(
+            Arg.Any<ChatCompletionRequest>(), Arg.Any<JsonOutputOptions>(),
+            Arg.Any<CancellationToken>());
+    }
+
+    [Test]
+    public async Task Prompt_AppendsSchemaInstruction_OriginalPreserved_OneCall()
+    {
+        const string json = """{"Name":"Prompt"}""";
+        var promptPlan = SupportedPlan with
+        {
+            RequestedMode = SchemaEnforcement.Prompt,
+            EffectiveMode = SchemaEnforcement.Prompt,
+            ProviderEnforcesSchema = false
+        };
+        _planResolver.Resolve(Arg.Any<SchemaEnforcement>(), Arg.Any<SchemaAdaptationResult>())
+            .Returns(promptPlan);
+
+        ChatCompletionRequest? capturedRequest = null;
+        _client.GetChatCompletionAsync(
+                Arg.Do<ChatCompletionRequest>(r => capturedRequest = r),
+                Arg.Any<CancellationToken>())
+            .Returns(new ChatCompletionResponse(
+                Content: json, Model: "test", PromptTokens: 10,
+                CompletionTokens: 20, IsSuccess: true));
+
+        var originalRequest = CreateRequest();
+        var originalMessageCount = originalRequest.Messages.Count;
+
+        var result = await _executor.ExecuteAsync<TestDto>(
+            originalRequest, new StructuredOutputOptions());
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.IsSuccess, Is.True);
+            Assert.That(capturedRequest, Is.Not.Null);
+            Assert.That(capturedRequest!.Messages, Has.Count.EqualTo(originalMessageCount + 1));
+            Assert.That(capturedRequest.Messages[^1].Role, Is.EqualTo(LlmRole.System));
+            Assert.That(capturedRequest.Messages[^1].Content,
+                Does.Contain("Respond with valid JSON"));
+            Assert.That(originalRequest.Messages, Has.Count.EqualTo(originalMessageCount));
+            Assert.That(capturedRequest, Is.Not.SameAs(originalRequest));
+        });
+        await _client.Received(1).GetChatCompletionAsync(
+            Arg.Any<ChatCompletionRequest>(), Arg.Any<CancellationToken>());
+        await _jsonOutputFeature.DidNotReceive().GetChatCompletionWithJsonOutputAsync(
+            Arg.Any<ChatCompletionRequest>(), Arg.Any<JsonOutputOptions>(),
+            Arg.Any<CancellationToken>());
+    }
+
+    [Test]
+    public async Task UnsupportedDispatch_ClientLacksJsonFeature_RejectsBeforeCall()
+    {
+        _client.Features.Get<IJsonOutputFeature>().Returns((IJsonOutputFeature?)null);
+
+        var result = await _executor.ExecuteAsync<TestDto>(
+            CreateRequest(), new StructuredOutputOptions());
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.IsSuccess, Is.False);
+            Assert.That(result.Outcome, Is.EqualTo(AttemptOutcome.ProviderFailure));
+            Assert.That(result.Attempts, Is.Empty);
+            Assert.That(result.ErrorMessage,
+                Does.Contain("does not support IJsonOutputFeature"));
+        });
+        await _jsonOutputFeature.DidNotReceive().GetChatCompletionWithJsonOutputAsync(
+            Arg.Any<ChatCompletionRequest>(), Arg.Any<JsonOutputOptions>(),
+            Arg.Any<CancellationToken>());
+        await _client.DidNotReceive().GetChatCompletionAsync(
+            Arg.Any<ChatCompletionRequest>(), Arg.Any<CancellationToken>());
+    }
+
+    #endregion
+
+    #region Cancellation on entry
+
+    [Test]
+    public void Generic_CancellationOnEntry_ThrowsBeforeSchemaGeneration()
+    {
+        using var cts = new CancellationTokenSource();
+        cts.Cancel();
+
+        Assert.ThrowsAsync<OperationCanceledException>(async () =>
+            await _executor.ExecuteAsync<TestDto>(
+                CreateRequest(), new StructuredOutputOptions(), cts.Token));
+
+        _generator.DidNotReceive().GenerateSchema(Arg.Any<Type>(), Arg.Any<JsonSerializerOptions?>());
+    }
+
+    [Test]
+    public void RuntimeType_CancellationOnEntry_Throws()
+    {
+        using var cts = new CancellationTokenSource();
+        cts.Cancel();
+
+        Assert.ThrowsAsync<OperationCanceledException>(async () =>
+            await _executor.ExecuteAsync(
+                CreateRequest(), typeof(TestDto), new StructuredOutputOptions(), cts.Token));
+
+        _generator.DidNotReceive().GenerateSchema(Arg.Any<Type>(), Arg.Any<JsonSerializerOptions?>());
+        _client.DidNotReceive().GetChatCompletionAsync(
+            Arg.Any<ChatCompletionRequest>(), Arg.Any<CancellationToken>());
+    }
+
+    [Test]
+    public void ExplicitSchema_CancellationOnEntry_Throws()
+    {
+        using var cts = new CancellationTokenSource();
+        cts.Cancel();
+
+        var schema = JsonNode.Parse("""{"type":"object"}""")!;
+        Assert.ThrowsAsync<OperationCanceledException>(async () =>
+            await _executor.ExecuteAsync(
+                CreateRequest(), schema, new StructuredOutputOptions(), cts.Token));
+
+        _adapter.DidNotReceive().Adapt(Arg.Any<JsonNode>(), Arg.Any<EnforcementPlan>());
+        _client.DidNotReceive().GetChatCompletionAsync(
+            Arg.Any<ChatCompletionRequest>(), Arg.Any<CancellationToken>());
+    }
+
+    [Test]
+    public void CancellationOnEntry_EvenWithRejectedPreflight_ThrowsOCE()
+    {
+        using var cts = new CancellationTokenSource();
+        cts.Cancel();
+
+        _planResolver.Resolve(Arg.Any<SchemaEnforcement>(), Arg.Any<SchemaAdaptationResult>())
+            .Returns(UnsupportedPlan);
+
+        Assert.ThrowsAsync<OperationCanceledException>(async () =>
+            await _executor.ExecuteAsync<TestDto>(
+                CreateRequest(), new StructuredOutputOptions(), cts.Token));
+    }
+
+    #endregion
+
+    #region Serializer options snapshot
+
+    [Test]
+    public async Task SerializerOptions_NullSnapshots_ToDefaultForGeneration()
+    {
+        JsonSerializerOptions? capturedOptions = null;
+        _generator.GenerateSchema(
+                Arg.Any<Type>(),
+                Arg.Do<JsonSerializerOptions?>(o => capturedOptions = o))
+            .Returns(TestSchema);
+
+        ConfigureClientResponse("""{"Name":"Alice"}""");
+
+        await _executor.ExecuteAsync<TestDto>(
+            CreateRequest(), new StructuredOutputOptions { SerializerOptions = null });
+
+        Assert.That(capturedOptions, Is.SameAs(JsonSerializerOptions.Default));
+    }
+
+    #endregion
+
+    #region Deep-clone explicit schema
+
+    [Test]
+    public async Task ExplicitSchema_CallerMutatesDuringAwait_ExecutorUsesSnapshot()
+    {
+        var explicitSchema = JsonNode.Parse(
+            """{"type":"object","properties":{"Name":{"type":"string"}}}""")!;
+
+        JsonNode? capturedValidationSchema = null;
+        _validator.Validate(
+                Arg.Any<JsonElement>(),
+                Arg.Do<JsonNode>(s => capturedValidationSchema = s))
+            .Returns([]);
+
+        _jsonOutputFeature.GetChatCompletionWithJsonOutputAsync(
+                Arg.Any<ChatCompletionRequest>(), Arg.Any<JsonOutputOptions>(),
+                Arg.Any<CancellationToken>())
+            .Returns(_ =>
+            {
+                explicitSchema["type"] = "MUTATED";
+                return new ChatCompletionResponse(
+                    Content: """{"Name":"Bob"}""", Model: "test",
+                    PromptTokens: 10, CompletionTokens: 20, IsSuccess: true);
+            });
+
+        var result = await _executor.ExecuteAsync(
+            CreateRequest(), explicitSchema, new StructuredOutputOptions());
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.IsSuccess, Is.True);
+            Assert.That(capturedValidationSchema, Is.Not.Null);
+            Assert.That(capturedValidationSchema!["type"]?.GetValue<string>(),
+                Is.EqualTo("object"));
+            Assert.That(explicitSchema["type"]?.GetValue<string>(),
+                Is.EqualTo("MUTATED"));
+        });
+    }
+
+    #endregion
+
+    #region Adaptation issues on rejection
+
+    [Test]
+    public async Task PreflightRejection_PreservesAdaptationIssues_WithPathsAndKeywords()
+    {
+        var adaptationIssues = new List<ValidationDiagnostic>
+        {
+            new("/properties/data/patternProperties", "unsupported keyword",
+                "$.properties.data", "patternProperties"),
+            new("/properties/items/if", "conditional not supported",
+                "$.properties.items", "if")
+        };
+
+        _adapter.Adapt(Arg.Any<JsonNode>(), Arg.Any<EnforcementPlan>())
+            .Returns(new SchemaAdaptationResult
+            {
+                AdaptedSchema = TestSchema,
+                IsCompatible = false,
+                Issues = adaptationIssues
+            });
+
+        _planResolver.Resolve(Arg.Any<SchemaEnforcement>(), Arg.Any<SchemaAdaptationResult>())
+            .Returns(new EnforcementPlan
+            {
+                RequestedMode = SchemaEnforcement.Strict,
+                EffectiveMode = SchemaEnforcement.Strict,
+                IsSupported = false,
+                RejectionReason = "Unsupported schema keyword: patternProperties"
+            });
+
+        var result = await _executor.ExecuteAsync<TestDto>(
+            CreateRequest(), new StructuredOutputOptions());
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.IsSuccess, Is.False);
+            Assert.That(result.Attempts, Is.Empty);
+            Assert.That(result.Diagnostics, Has.Count.EqualTo(3));
+            Assert.That(result.Diagnostics[0].InstancePath,
+                Is.EqualTo("/properties/data/patternProperties"));
+            Assert.That(result.Diagnostics[0].Keyword, Is.EqualTo("patternProperties"));
+            Assert.That(result.Diagnostics[1].InstancePath,
+                Is.EqualTo("/properties/items/if"));
+            Assert.That(result.Diagnostics[1].Keyword, Is.EqualTo("if"));
+            Assert.That(result.Diagnostics[2].InstancePath, Is.EqualTo("$"));
+            Assert.That(result.Diagnostics[2].Message,
+                Is.EqualTo("Unsupported schema keyword: patternProperties"));
+        });
+    }
+
+    #endregion
+
+    #region JsonException diagnostics
+
+    [Test]
+    public async Task InvalidJson_DiagnosticsContainExceptionMessage_OnAttemptAndResult()
+    {
+        ConfigureClientResponse("not valid json at all {{{");
+
+        var result = await _executor.ExecuteAsync<TestDto>(
+            CreateRequest(), new StructuredOutputOptions());
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.Outcome, Is.EqualTo(AttemptOutcome.JsonSyntaxError));
+            Assert.That(result.Diagnostics, Has.Count.GreaterThan(0));
+            Assert.That(result.Diagnostics[0].InstancePath, Is.EqualTo("$"));
+            Assert.That(result.Diagnostics[0].Message, Is.Not.Null.And.Not.Empty);
+            Assert.That(result.Attempts[0].Diagnostics, Has.Count.GreaterThan(0));
+            Assert.That(result.Attempts[0].Diagnostics[0].Message,
+                Is.EqualTo(result.Diagnostics[0].Message));
+        });
+    }
+
+    #endregion
+
     #region Helpers
 
     private static ChatCompletionRequest CreateRequest() =>
@@ -530,15 +898,23 @@ public class StructuredOutputAttemptExecutorTests
         int promptTokens = 10,
         int completionTokens = 20)
     {
-        _client.GetChatCompletionAsync(Arg.Any<ChatCompletionRequest>(), Arg.Any<CancellationToken>())
-            .Returns(new ChatCompletionResponse(
-                Content: content,
-                Model: "test-model",
-                PromptTokens: promptTokens,
-                CompletionTokens: completionTokens,
-                IsSuccess: isSuccess,
-                Refusal: refusal,
-                IncompleteReason: incompleteReason));
+        var response = new ChatCompletionResponse(
+            Content: content,
+            Model: "test-model",
+            PromptTokens: promptTokens,
+            CompletionTokens: completionTokens,
+            IsSuccess: isSuccess,
+            Refusal: refusal,
+            IncompleteReason: incompleteReason);
+
+        _jsonOutputFeature.GetChatCompletionWithJsonOutputAsync(
+                Arg.Any<ChatCompletionRequest>(), Arg.Any<JsonOutputOptions>(),
+                Arg.Any<CancellationToken>())
+            .Returns(response);
+
+        _client.GetChatCompletionAsync(
+                Arg.Any<ChatCompletionRequest>(), Arg.Any<CancellationToken>())
+            .Returns(response);
     }
 
     public sealed class TestDto
