@@ -9,6 +9,9 @@ namespace Cisharpai.StructuredOutput.Adaptation;
 /// </summary>
 public sealed class SchemaAdapter : ISchemaAdapter
 {
+    private const string AdditionalPropertiesKeyword = "additionalProperties";
+    private const string ConstKeyword = "const";
+
     private readonly SchemaCapabilityProfile _profile;
 
     public SchemaAdapter(SchemaCapabilityProfile profile)
@@ -69,8 +72,8 @@ public sealed class SchemaAdapter : ISchemaAdapter
 
     private void WalkAdditionalProperties(JsonObject obj, string path, List<ValidationDiagnostic> issues)
     {
-        if (obj.TryGetPropertyValue("additionalProperties", out var ap) && ap is JsonObject apObj)
-            WalkNode(apObj, $"{path}/additionalProperties", issues);
+        if (obj.TryGetPropertyValue(AdditionalPropertiesKeyword, out var ap) && ap is JsonObject apObj)
+            WalkNode(apObj, $"{path}/{AdditionalPropertiesKeyword}", issues);
     }
 
     private void WalkDefinitions(JsonObject obj, string keyword, string path, List<ValidationDiagnostic> issues)
@@ -84,10 +87,10 @@ public sealed class SchemaAdapter : ISchemaAdapter
 
     private void CheckConst(JsonObject obj, string path, List<ValidationDiagnostic> issues)
     {
-        if (!obj.ContainsKey("const") || _profile.SupportsConst)
+        if (!obj.ContainsKey(ConstKeyword) || _profile.SupportsConst)
             return;
 
-        var constValue = obj["const"];
+        var constValue = obj[ConstKeyword];
         var constJson = constValue is null ? "null" : constValue.ToJsonString();
 
         if (obj.TryGetPropertyValue("enum", out var existingEnum) && existingEnum is JsonArray enumArray)
@@ -102,14 +105,14 @@ public sealed class SchemaAdapter : ISchemaAdapter
             {
                 issues.Add(new ValidationDiagnostic(
                     path,
-                    "Provider does not support const, and the const value is not included in the existing enum.",
-                    $"{path}/const",
-                    "const"));
+                    $"Provider does not support {ConstKeyword}, and the {ConstKeyword} value is not included in the existing enum.",
+                    $"{path}/{ConstKeyword}",
+                    ConstKeyword));
                 return;
             }
         }
 
-        obj.Remove("const");
+        obj.Remove(ConstKeyword);
         obj["enum"] = new JsonArray(constValue is null ? null : JsonNode.Parse(constJson));
     }
 
@@ -182,7 +185,7 @@ public sealed class SchemaAdapter : ISchemaAdapter
             return ta.Any(t => t is JsonValue v && v.TryGetValue<string>(out var s) && s == "object");
 
         return typeNode is null &&
-               (obj.ContainsKey("properties") || obj.ContainsKey("required") || obj.ContainsKey("additionalProperties"));
+               (obj.ContainsKey("properties") || obj.ContainsKey("required") || obj.ContainsKey(AdditionalPropertiesKeyword));
     }
 
     private void CheckAdditionalProperties(JsonObject obj, string path, List<ValidationDiagnostic> issues)
@@ -190,16 +193,16 @@ public sealed class SchemaAdapter : ISchemaAdapter
         if (!_profile.RequiresAdditionalPropertiesFalse)
             return;
 
-        if (obj.TryGetPropertyValue("additionalProperties", out var ap) &&
-            ap is JsonValue apVal &&
+        if (obj.TryGetPropertyValue(AdditionalPropertiesKeyword, out var ap2) &&
+            ap2 is JsonValue apVal &&
             !apVal.GetValue<bool>())
             return;
 
         issues.Add(new ValidationDiagnostic(
             path,
-            "Provider requires \"additionalProperties\": false on every object.",
-            $"{path}/additionalProperties",
-            "additionalProperties"));
+            $"Provider requires \"{AdditionalPropertiesKeyword}\": false on every object.",
+            $"{path}/{AdditionalPropertiesKeyword}",
+            AdditionalPropertiesKeyword));
     }
 
     private void CheckAllPropertiesRequired(JsonObject obj, string path, List<ValidationDiagnostic> issues)
