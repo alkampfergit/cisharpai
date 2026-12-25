@@ -189,6 +189,30 @@ public sealed class StructuredOutputAttemptExecutor
         }
     }
 
+    private static ChatCompletionRequest InjectSchemaInstruction(
+        ChatCompletionRequest request,
+        SchemaAdaptationResult adaptationResult)
+    {
+        var instruction = $"Respond with valid JSON conforming to this schema:\n{adaptationResult.AdaptedSchema.ToJsonString()}";
+        var messages = new List<LlmMessage>(request.Messages);
+
+        var systemIndex = messages.FindIndex(m => m.Role == LlmRole.System);
+        if (systemIndex >= 0)
+        {
+            var existing = messages[systemIndex];
+            messages[systemIndex] = existing with
+            {
+                Content = existing.Content + "\n\n" + instruction
+            };
+        }
+        else
+        {
+            messages.Insert(0, new LlmMessage(LlmRole.System, instruction));
+        }
+
+        return request with { Messages = messages.AsReadOnly() };
+    }
+
     private async Task<ChatCompletionResponse> DispatchAsync(
         ChatCompletionRequest request,
         EnforcementPlan plan,
@@ -215,16 +239,13 @@ public sealed class StructuredOutputAttemptExecutor
             {
                 var jsonFeature = _client.Features.Get<IJsonOutputFeature>()!;
                 var jsonOptions = new JsonOutputOptions(JsonOutputMode.JsonMode);
+                dispatchRequest = InjectSchemaInstruction(dispatchRequest, adaptationResult);
                 return await jsonFeature.GetChatCompletionWithJsonOutputAsync(
                     dispatchRequest, jsonOptions, ct).ConfigureAwait(false);
             }
             case SchemaEnforcement.Prompt:
             {
-                var schemaInstruction = new LlmMessage(
-                    LlmRole.System,
-                    $"Respond with valid JSON conforming to this schema:\n{adaptationResult.AdaptedSchema.ToJsonString()}");
-                var messages = new List<LlmMessage>(dispatchRequest.Messages) { schemaInstruction };
-                dispatchRequest = dispatchRequest with { Messages = messages.AsReadOnly() };
+                dispatchRequest = InjectSchemaInstruction(dispatchRequest, adaptationResult);
                 return await _client.GetChatCompletionAsync(dispatchRequest, ct)
                     .ConfigureAwait(false);
             }

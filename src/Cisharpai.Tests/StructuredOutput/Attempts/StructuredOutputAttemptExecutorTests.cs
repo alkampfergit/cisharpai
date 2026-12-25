@@ -593,22 +593,28 @@ public class StructuredOutputAttemptExecutorTests
             .Returns(jsonModePlan);
 
         JsonOutputOptions? capturedOptions = null;
+        ChatCompletionRequest? capturedRequest = null;
         _jsonOutputFeature.GetChatCompletionWithJsonOutputAsync(
-                Arg.Any<ChatCompletionRequest>(),
+                Arg.Do<ChatCompletionRequest>(r => capturedRequest = r),
                 Arg.Do<JsonOutputOptions>(o => capturedOptions = o),
                 Arg.Any<CancellationToken>())
             .Returns(new ChatCompletionResponse(
                 Content: json, Model: "test", PromptTokens: 10,
                 CompletionTokens: 20, IsSuccess: true));
 
+        var originalRequest = CreateRequest();
         var result = await _executor.ExecuteAsync<TestDto>(
-            CreateRequest(), new StructuredOutputOptions());
+            originalRequest, new StructuredOutputOptions());
 
         Assert.Multiple(() =>
         {
             Assert.That(result.IsSuccess, Is.True);
             Assert.That(capturedOptions, Is.Not.Null);
             Assert.That(capturedOptions!.Mode, Is.EqualTo(JsonOutputMode.JsonMode));
+            Assert.That(capturedRequest, Is.Not.Null);
+            Assert.That(capturedRequest!.Messages[0].Role, Is.EqualTo(LlmRole.System));
+            Assert.That(capturedRequest.Messages[0].Content,
+                Does.Contain("Respond with valid JSON"));
         });
         await _jsonOutputFeature.Received(1).GetChatCompletionWithJsonOutputAsync(
             Arg.Any<ChatCompletionRequest>(), Arg.Any<JsonOutputOptions>(),
@@ -647,8 +653,8 @@ public class StructuredOutputAttemptExecutorTests
             Assert.That(result.IsSuccess, Is.True);
             Assert.That(capturedRequest, Is.Not.Null);
             Assert.That(capturedRequest!.Messages, Has.Count.EqualTo(originalMessageCount + 1));
-            Assert.That(capturedRequest.Messages[^1].Role, Is.EqualTo(LlmRole.System));
-            Assert.That(capturedRequest.Messages[^1].Content,
+            Assert.That(capturedRequest.Messages[0].Role, Is.EqualTo(LlmRole.System));
+            Assert.That(capturedRequest.Messages[0].Content,
                 Does.Contain("Respond with valid JSON"));
             Assert.That(originalRequest.Messages, Has.Count.EqualTo(originalMessageCount));
             Assert.That(capturedRequest, Is.Not.SameAs(originalRequest));
@@ -658,6 +664,268 @@ public class StructuredOutputAttemptExecutorTests
         await _jsonOutputFeature.DidNotReceive().GetChatCompletionWithJsonOutputAsync(
             Arg.Any<ChatCompletionRequest>(), Arg.Any<JsonOutputOptions>(),
             Arg.Any<CancellationToken>());
+    }
+
+    [Test]
+    public async Task JsonMode_WithExistingSystemMessage_InjectsSchemaIntoFirstSystemMessage()
+    {
+        const string json = """{"Name":"JM2"}""";
+        var jsonModePlan = SupportedPlan with
+        {
+            RequestedMode = SchemaEnforcement.JsonMode,
+            EffectiveMode = SchemaEnforcement.JsonMode,
+            ProviderEnforcesSchema = false
+        };
+        _planResolver.Resolve(Arg.Any<SchemaEnforcement>(), Arg.Any<SchemaAdaptationResult>())
+            .Returns(jsonModePlan);
+
+        var distinctSchema = JsonNode.Parse("""{"type":"object","properties":{"Age":{"type":"integer"}}}""")!;
+        _adapter.Adapt(Arg.Any<JsonNode>(), Arg.Any<EnforcementPlan>())
+            .Returns(new SchemaAdaptationResult { AdaptedSchema = distinctSchema });
+
+        ChatCompletionRequest? capturedRequest = null;
+        _jsonOutputFeature.GetChatCompletionWithJsonOutputAsync(
+                Arg.Do<ChatCompletionRequest>(r => capturedRequest = r),
+                Arg.Any<JsonOutputOptions>(),
+                Arg.Any<CancellationToken>())
+            .Returns(new ChatCompletionResponse(
+                Content: json, Model: "test", PromptTokens: 10,
+                CompletionTokens: 20, IsSuccess: true));
+
+        var originalRequest = new ChatCompletionRequest(
+            Messages: new List<LlmMessage>
+            {
+                new(LlmRole.System, "You are a helpful assistant."),
+                new(LlmRole.User, "Extract info")
+            }.AsReadOnly());
+
+        var result = await _executor.ExecuteAsync<TestDto>(
+            originalRequest, new StructuredOutputOptions());
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.IsSuccess, Is.True);
+            Assert.That(capturedRequest, Is.Not.Null);
+            Assert.That(capturedRequest!.Messages, Has.Count.EqualTo(2));
+            Assert.That(capturedRequest.Messages[0].Role, Is.EqualTo(LlmRole.System));
+            Assert.That(capturedRequest.Messages[0].Content,
+                Does.StartWith("You are a helpful assistant."));
+            Assert.That(capturedRequest.Messages[0].Content,
+                Does.Contain("Respond with valid JSON"));
+            Assert.That(capturedRequest.Messages[0].Content,
+                Does.Contain("integer"));
+            Assert.That(capturedRequest.Messages[1].Content, Is.EqualTo("Extract info"));
+            Assert.That(originalRequest.Messages, Has.Count.EqualTo(2));
+            Assert.That(originalRequest.Messages[0].Content,
+                Is.EqualTo("You are a helpful assistant."));
+        });
+    }
+
+    [Test]
+    public async Task JsonMode_WithoutSystemMessage_AddsSystemMessageWithSchema()
+    {
+        const string json = """{"Name":"JM3"}""";
+        var jsonModePlan = SupportedPlan with
+        {
+            RequestedMode = SchemaEnforcement.JsonMode,
+            EffectiveMode = SchemaEnforcement.JsonMode,
+            ProviderEnforcesSchema = false
+        };
+        _planResolver.Resolve(Arg.Any<SchemaEnforcement>(), Arg.Any<SchemaAdaptationResult>())
+            .Returns(jsonModePlan);
+
+        var distinctSchema = JsonNode.Parse("""{"type":"object","properties":{"Score":{"type":"number"}}}""")!;
+        _adapter.Adapt(Arg.Any<JsonNode>(), Arg.Any<EnforcementPlan>())
+            .Returns(new SchemaAdaptationResult { AdaptedSchema = distinctSchema });
+
+        ChatCompletionRequest? capturedRequest = null;
+        _jsonOutputFeature.GetChatCompletionWithJsonOutputAsync(
+                Arg.Do<ChatCompletionRequest>(r => capturedRequest = r),
+                Arg.Any<JsonOutputOptions>(),
+                Arg.Any<CancellationToken>())
+            .Returns(new ChatCompletionResponse(
+                Content: json, Model: "test", PromptTokens: 10,
+                CompletionTokens: 20, IsSuccess: true));
+
+        var originalRequest = new ChatCompletionRequest(
+            Messages: new List<LlmMessage>
+            {
+                new(LlmRole.User, "Score this")
+            }.AsReadOnly());
+
+        var result = await _executor.ExecuteAsync<TestDto>(
+            originalRequest, new StructuredOutputOptions());
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.IsSuccess, Is.True);
+            Assert.That(capturedRequest, Is.Not.Null);
+            Assert.That(capturedRequest!.Messages, Has.Count.EqualTo(2));
+            Assert.That(capturedRequest.Messages[0].Role, Is.EqualTo(LlmRole.System));
+            Assert.That(capturedRequest.Messages[0].Content,
+                Does.Contain("Respond with valid JSON"));
+            Assert.That(capturedRequest.Messages[0].Content,
+                Does.Contain("number"));
+            Assert.That(capturedRequest.Messages[1].Content, Is.EqualTo("Score this"));
+            Assert.That(originalRequest.Messages, Has.Count.EqualTo(1));
+            Assert.That(originalRequest.Messages[0].Role, Is.EqualTo(LlmRole.User));
+        });
+    }
+
+    [Test]
+    public async Task Prompt_WithExistingSystemMessage_InjectsSchemaIntoFirstSystemMessage()
+    {
+        const string json = """{"Name":"Prompt2"}""";
+        var promptPlan = SupportedPlan with
+        {
+            RequestedMode = SchemaEnforcement.Prompt,
+            EffectiveMode = SchemaEnforcement.Prompt,
+            ProviderEnforcesSchema = false
+        };
+        _planResolver.Resolve(Arg.Any<SchemaEnforcement>(), Arg.Any<SchemaAdaptationResult>())
+            .Returns(promptPlan);
+
+        var distinctSchema = JsonNode.Parse("""{"type":"object","properties":{"City":{"type":"string"}}}""")!;
+        _adapter.Adapt(Arg.Any<JsonNode>(), Arg.Any<EnforcementPlan>())
+            .Returns(new SchemaAdaptationResult { AdaptedSchema = distinctSchema });
+
+        ChatCompletionRequest? capturedRequest = null;
+        _client.GetChatCompletionAsync(
+                Arg.Do<ChatCompletionRequest>(r => capturedRequest = r),
+                Arg.Any<CancellationToken>())
+            .Returns(new ChatCompletionResponse(
+                Content: json, Model: "test", PromptTokens: 10,
+                CompletionTokens: 20, IsSuccess: true));
+
+        var originalRequest = new ChatCompletionRequest(
+            Messages: new List<LlmMessage>
+            {
+                new(LlmRole.System, "You extract locations."),
+                new(LlmRole.User, "Find the city")
+            }.AsReadOnly());
+
+        var result = await _executor.ExecuteAsync<TestDto>(
+            originalRequest, new StructuredOutputOptions());
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.IsSuccess, Is.True);
+            Assert.That(capturedRequest, Is.Not.Null);
+            Assert.That(capturedRequest!.Messages, Has.Count.EqualTo(2));
+            Assert.That(capturedRequest.Messages[0].Role, Is.EqualTo(LlmRole.System));
+            Assert.That(capturedRequest.Messages[0].Content,
+                Does.StartWith("You extract locations."));
+            Assert.That(capturedRequest.Messages[0].Content,
+                Does.Contain("Respond with valid JSON"));
+            Assert.That(capturedRequest.Messages[0].Content,
+                Does.Contain("City"));
+            Assert.That(capturedRequest.Messages[1].Content, Is.EqualTo("Find the city"));
+            Assert.That(originalRequest.Messages, Has.Count.EqualTo(2));
+            Assert.That(originalRequest.Messages[0].Content,
+                Is.EqualTo("You extract locations."));
+        });
+        await _client.Received(1).GetChatCompletionAsync(
+            Arg.Any<ChatCompletionRequest>(), Arg.Any<CancellationToken>());
+        await _jsonOutputFeature.DidNotReceive().GetChatCompletionWithJsonOutputAsync(
+            Arg.Any<ChatCompletionRequest>(), Arg.Any<JsonOutputOptions>(),
+            Arg.Any<CancellationToken>());
+    }
+
+    [Test]
+    public async Task Prompt_WithoutSystemMessage_AddsSystemMessageWithSchema()
+    {
+        const string json = """{"Name":"Prompt3"}""";
+        var promptPlan = SupportedPlan with
+        {
+            RequestedMode = SchemaEnforcement.Prompt,
+            EffectiveMode = SchemaEnforcement.Prompt,
+            ProviderEnforcesSchema = false
+        };
+        _planResolver.Resolve(Arg.Any<SchemaEnforcement>(), Arg.Any<SchemaAdaptationResult>())
+            .Returns(promptPlan);
+
+        var distinctSchema = JsonNode.Parse("""{"type":"object","properties":{"Color":{"type":"string"}}}""")!;
+        _adapter.Adapt(Arg.Any<JsonNode>(), Arg.Any<EnforcementPlan>())
+            .Returns(new SchemaAdaptationResult { AdaptedSchema = distinctSchema });
+
+        ChatCompletionRequest? capturedRequest = null;
+        _client.GetChatCompletionAsync(
+                Arg.Do<ChatCompletionRequest>(r => capturedRequest = r),
+                Arg.Any<CancellationToken>())
+            .Returns(new ChatCompletionResponse(
+                Content: json, Model: "test", PromptTokens: 10,
+                CompletionTokens: 20, IsSuccess: true));
+
+        var originalRequest = new ChatCompletionRequest(
+            Messages: new List<LlmMessage>
+            {
+                new(LlmRole.User, "What color is the sky?")
+            }.AsReadOnly());
+
+        var result = await _executor.ExecuteAsync<TestDto>(
+            originalRequest, new StructuredOutputOptions());
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.IsSuccess, Is.True);
+            Assert.That(capturedRequest, Is.Not.Null);
+            Assert.That(capturedRequest!.Messages, Has.Count.EqualTo(2));
+            Assert.That(capturedRequest.Messages[0].Role, Is.EqualTo(LlmRole.System));
+            Assert.That(capturedRequest.Messages[0].Content,
+                Does.Contain("Respond with valid JSON"));
+            Assert.That(capturedRequest.Messages[0].Content,
+                Does.Contain("Color"));
+            Assert.That(capturedRequest.Messages[1].Content, Is.EqualTo("What color is the sky?"));
+            Assert.That(originalRequest.Messages, Has.Count.EqualTo(1));
+            Assert.That(originalRequest.Messages[0].Role, Is.EqualTo(LlmRole.User));
+        });
+        await _client.Received(1).GetChatCompletionAsync(
+            Arg.Any<ChatCompletionRequest>(), Arg.Any<CancellationToken>());
+    }
+
+    [Test]
+    public async Task JsonMode_SystemMessageMetadata_PreservedAfterInjection()
+    {
+        const string json = """{"Name":"Meta"}""";
+        var jsonModePlan = SupportedPlan with
+        {
+            RequestedMode = SchemaEnforcement.JsonMode,
+            EffectiveMode = SchemaEnforcement.JsonMode,
+            ProviderEnforcesSchema = false
+        };
+        _planResolver.Resolve(Arg.Any<SchemaEnforcement>(), Arg.Any<SchemaAdaptationResult>())
+            .Returns(jsonModePlan);
+
+        ChatCompletionRequest? capturedRequest = null;
+        _jsonOutputFeature.GetChatCompletionWithJsonOutputAsync(
+                Arg.Do<ChatCompletionRequest>(r => capturedRequest = r),
+                Arg.Any<JsonOutputOptions>(),
+                Arg.Any<CancellationToken>())
+            .Returns(new ChatCompletionResponse(
+                Content: json, Model: "test", PromptTokens: 10,
+                CompletionTokens: 20, IsSuccess: true));
+
+        var contentParts = new MessageContentPart[]
+        {
+            new TextContentPart("system instructions")
+        };
+        var originalRequest = new ChatCompletionRequest(
+            Messages: new List<LlmMessage>
+            {
+                new(LlmRole.System, "Original system", ContentParts: contentParts),
+                new(LlmRole.User, "Query")
+            }.AsReadOnly());
+
+        var result = await _executor.ExecuteAsync<TestDto>(
+            originalRequest, new StructuredOutputOptions());
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.IsSuccess, Is.True);
+            Assert.That(capturedRequest!.Messages[0].ContentParts, Is.SameAs(contentParts));
+            Assert.That(capturedRequest.Messages[0].ToolCallId, Is.Null);
+            Assert.That(capturedRequest.Messages[0].ToolCalls, Is.Null);
+        });
     }
 
     [Test]
