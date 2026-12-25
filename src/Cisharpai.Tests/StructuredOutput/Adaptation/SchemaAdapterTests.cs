@@ -1256,7 +1256,7 @@ public class SchemaAdapterTests
         Assert.Multiple(() =>
         {
             Assert.That(result.IsCompatible, Is.False);
-            Assert.That(result.Issues.Count, Is.EqualTo(3));
+            Assert.That(result.Issues, Has.Count.EqualTo(3));
             Assert.That(result.Issues.Select(i => i.Keyword),
                 Is.EquivalentTo(new[] { "minLength", "maxLength", "pattern" }));
         });
