@@ -91,15 +91,10 @@ public sealed class SchemaAdapter : ISchemaAdapter
             return;
 
         var constValue = obj[ConstKeyword];
-        var constJson = constValue is null ? "null" : constValue.ToJsonString();
 
         if (obj.TryGetPropertyValue("enum", out var existingEnum) && existingEnum is JsonArray enumArray)
         {
-            bool constInEnum = enumArray.Any(e =>
-            {
-                var eJson = e is null ? "null" : e.ToJsonString();
-                return eJson == constJson;
-            });
+            bool constInEnum = enumArray.Any(e => JsonNodeEqual(e, constValue));
 
             if (!constInEnum)
             {
@@ -112,8 +107,9 @@ public sealed class SchemaAdapter : ISchemaAdapter
             }
         }
 
+        var constClone = constValue is null ? null : JsonNode.Parse(constValue.ToJsonString());
         obj.Remove(ConstKeyword);
-        obj["enum"] = new JsonArray(constValue is null ? null : JsonNode.Parse(constJson));
+        obj["enum"] = new JsonArray(constClone);
     }
 
     private void CheckRef(JsonObject obj, string path, List<ValidationDiagnostic> issues)
@@ -234,14 +230,50 @@ public sealed class SchemaAdapter : ISchemaAdapter
 
     private static bool IsNullableAnyOfPattern(JsonArray anyOfArray)
     {
-        if (anyOfArray.Count != 2)
-            return false;
-
         return anyOfArray.Any(branch =>
             branch is JsonObject branchObj &&
             branchObj.TryGetPropertyValue("type", out var typeNode) &&
             typeNode is JsonValue tv &&
             tv.GetValue<string>() == "null");
+    }
+
+    private static bool JsonNodeEqual(JsonNode? a, JsonNode? b)
+    {
+        if (a is null && b is null) return true;
+        if (a is null || b is null) return false;
+
+        return (a, b) switch
+        {
+            (JsonValue va, JsonValue vb) => JsonValueEqual(va, vb),
+            (JsonArray aa, JsonArray ab) => JsonArrayEqual(aa, ab),
+            (JsonObject oa, JsonObject ob) => JsonObjectEqual(oa, ob),
+            _ => false
+        };
+    }
+
+    private static bool JsonValueEqual(JsonValue a, JsonValue b)
+    {
+        if (a.TryGetValue<decimal>(out var da) && b.TryGetValue<decimal>(out var db))
+            return da == db;
+        if (a.TryGetValue<string>(out var sa) && b.TryGetValue<string>(out var sb))
+            return sa == sb;
+        if (a.TryGetValue<bool>(out var ba) && b.TryGetValue<bool>(out var bb))
+            return ba == bb;
+        return a.ToJsonString() == b.ToJsonString();
+    }
+
+    private static bool JsonArrayEqual(JsonArray a, JsonArray b)
+    {
+        if (a.Count != b.Count) return false;
+        return !a.Where((_, i) => !JsonNodeEqual(a[i], b[i])).Any();
+    }
+
+    private static bool JsonObjectEqual(JsonObject a, JsonObject b)
+    {
+        if (a.Count != b.Count) return false;
+        return a.All(kvp =>
+            b.TryGetPropertyValue(kvp.Key, out var otherValue) &&
+            JsonNodeEqual(kvp.Value, otherValue));
     }
 
     private static string EscapeJsonPointer(string segment)

@@ -858,6 +858,176 @@ public class SchemaAdapterTests
         });
     }
 
+    // --- Round 2 Finding 1: JSON Schema value equality in const/enum intersection ---
+
+    [Test]
+    public void Adapt_NoConst_ConstIntegerMatchesDecimalInEnum_RewritesToIntersection()
+    {
+        var schema = JsonNode.Parse("""
+            {
+                "type": "object",
+                "properties": {
+                    "code": {
+                        "const": 1,
+                        "enum": [1.0, 2.0, 3.0]
+                    }
+                },
+                "required": ["code"],
+                "additionalProperties": false
+            }
+            """)!;
+
+        var adapter = new SchemaAdapter(NoConstProfile);
+        var result = adapter.Adapt(schema, StrictPlan);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.IsCompatible, Is.True,
+                "1 and 1.0 are equal in JSON Schema — must rewrite");
+            var codeNode = result.AdaptedSchema["properties"]!["code"]!.AsObject();
+            Assert.That(codeNode.ContainsKey("const"), Is.False);
+            var enumArray = codeNode["enum"]!.AsArray();
+            Assert.That(enumArray, Has.Count.EqualTo(1));
+        });
+    }
+
+    [Test]
+    public void Adapt_NoConst_ConstObjectMatchesReorderedObjectInEnum_RewritesToIntersection()
+    {
+        var schema = JsonNode.Parse("""
+            {
+                "type": "object",
+                "properties": {
+                    "meta": {
+                        "const": {"b": 2, "a": 1},
+                        "enum": [{"a": 1, "b": 2}, {"c": 3}]
+                    }
+                },
+                "required": ["meta"],
+                "additionalProperties": false
+            }
+            """)!;
+
+        var adapter = new SchemaAdapter(NoConstProfile);
+        var result = adapter.Adapt(schema, StrictPlan);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.IsCompatible, Is.True,
+                "Reordered object properties must be recognized as equal");
+            var metaNode = result.AdaptedSchema["properties"]!["meta"]!.AsObject();
+            Assert.That(metaNode.ContainsKey("const"), Is.False);
+            var enumArray = metaNode["enum"]!.AsArray();
+            Assert.That(enumArray, Has.Count.EqualTo(1));
+        });
+    }
+
+    [Test]
+    public void Adapt_NoConst_ConstGenuinelyDisjointFromEnum_ReportsIncompatibility()
+    {
+        var schema = JsonNode.Parse("""
+            {
+                "type": "object",
+                "properties": {
+                    "code": {
+                        "const": 42,
+                        "enum": [1.0, 2.0, 3.0]
+                    }
+                },
+                "required": ["code"],
+                "additionalProperties": false
+            }
+            """)!;
+
+        var adapter = new SchemaAdapter(NoConstProfile);
+        var result = adapter.Adapt(schema, StrictPlan);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.IsCompatible, Is.False,
+                "42 is not in [1.0, 2.0, 3.0] — must report incompatibility");
+            Assert.That(result.Issues.Any(i =>
+                i.Keyword == "const" &&
+                i.Message.Contains("not included in the existing enum")), Is.True);
+        });
+    }
+
+    // --- Round 2 Finding 2: multi-branch nullable anyOf detection ---
+
+    [Test]
+    public void Adapt_SupportsAnyOfTrue_NullableAnyOfFalse_ThreeBranchUnion_ReportsIncompatibility()
+    {
+        var schema = JsonNode.Parse("""
+            {
+                "type": "object",
+                "properties": {
+                    "value": {
+                        "anyOf": [
+                            { "type": "string" },
+                            { "type": "integer" },
+                            { "type": "null" }
+                        ]
+                    }
+                },
+                "required": ["value"],
+                "additionalProperties": false
+            }
+            """)!;
+
+        var profile = new SchemaCapabilityProfile
+        {
+            SupportsAnyOf = true,
+            SupportsNullableAnyOf = false
+        };
+        var adapter = new SchemaAdapter(profile);
+        var result = adapter.Adapt(schema, StrictPlan);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.IsCompatible, Is.False,
+                "string/integer/null union must be detected as nullable anyOf");
+            Assert.That(result.Issues.Any(i =>
+                i.Keyword == "anyOf" &&
+                i.Message.Contains("nullable anyOf")), Is.True);
+        });
+    }
+
+    [Test]
+    public void Adapt_SupportsAnyOfTrue_NullableAnyOfFalse_NonNullableMultiBranch_IsCompatible()
+    {
+        var schema = JsonNode.Parse("""
+            {
+                "type": "object",
+                "properties": {
+                    "value": {
+                        "anyOf": [
+                            { "type": "string" },
+                            { "type": "integer" },
+                            { "type": "boolean" }
+                        ]
+                    }
+                },
+                "required": ["value"],
+                "additionalProperties": false
+            }
+            """)!;
+
+        var profile = new SchemaCapabilityProfile
+        {
+            SupportsAnyOf = true,
+            SupportsNullableAnyOf = false
+        };
+        var adapter = new SchemaAdapter(profile);
+        var result = adapter.Adapt(schema, StrictPlan);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.IsCompatible, Is.True,
+                "string/integer/boolean union has no null branch — no incompatibility");
+            Assert.That(result.Issues, Is.Empty);
+        });
+    }
+
     // --- Canonical input unchanged after all fixes ---
 
     [Test]
