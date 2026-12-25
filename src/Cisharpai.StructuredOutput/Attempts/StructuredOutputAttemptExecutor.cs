@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
 using Cisharpai.Features.Chat;
 using Cisharpai.Models;
 using Cisharpai.StructuredOutput.Contracts;
@@ -57,7 +58,7 @@ public sealed class StructuredOutputAttemptExecutor
 
         ct.ThrowIfCancellationRequested();
 
-        var schemaName = options.SchemaName ?? typeof(T).Name;
+        var schemaName = options.SchemaName ?? NormalizeSchemaName(typeof(T).Name);
         var response = await DispatchAsync(request, plan, adaptationResult, schemaName, ct)
             .ConfigureAwait(false);
 
@@ -96,7 +97,7 @@ public sealed class StructuredOutputAttemptExecutor
 
         ct.ThrowIfCancellationRequested();
 
-        var schemaName = options.SchemaName ?? targetType.Name;
+        var schemaName = options.SchemaName ?? NormalizeSchemaName(targetType.Name);
         var response = await DispatchAsync(request, plan, adaptationResult, schemaName, ct)
             .ConfigureAwait(false);
 
@@ -200,10 +201,21 @@ public sealed class StructuredOutputAttemptExecutor
         if (systemIndex >= 0)
         {
             var existing = messages[systemIndex];
-            messages[systemIndex] = existing with
+            var updated = existing with
             {
                 Content = existing.Content + "\n\n" + instruction
             };
+
+            if (existing.ContentParts is { Count: > 0 } parts)
+            {
+                var newParts = new List<MessageContentPart>(parts)
+                {
+                    new TextContentPart(instruction)
+                };
+                updated = updated with { ContentParts = newParts.AsReadOnly() };
+            }
+
+            messages[systemIndex] = updated;
         }
         else
         {
@@ -258,14 +270,14 @@ public sealed class StructuredOutputAttemptExecutor
     private (AttemptOutcome outcome, string? rawJson, IReadOnlyList<ValidationDiagnostic> diagnostics)
         ClassifyAndParse(ChatCompletionResponse response, EnforcementPlan plan, JsonNode canonicalSchema)
     {
-        if (!response.IsSuccess)
-            return (AttemptOutcome.ProviderFailure, null, []);
-
         if (response.Refusal is not null)
             return (AttemptOutcome.Refusal, null, []);
 
         if (response.IncompleteReason is not null)
             return (AttemptOutcome.IncompleteResponse, response.Content, []);
+
+        if (!response.IsSuccess)
+            return (AttemptOutcome.ProviderFailure, null, []);
 
         var rawJson = response.Content;
 
@@ -344,7 +356,7 @@ public sealed class StructuredOutputAttemptExecutor
             var attempt = BuildAttempt(AttemptOutcome.Success, plan, response, rawJson, []);
             return StructuredOutputResult<T>.Successful(value!, plan.EffectiveMode, attempt);
         }
-        catch (JsonException ex)
+        catch (Exception ex) when (ex is JsonException or NotSupportedException)
         {
             var diagnostics = new List<ValidationDiagnostic>
             {
@@ -373,7 +385,7 @@ public sealed class StructuredOutputAttemptExecutor
             var attempt = BuildAttempt(AttemptOutcome.Success, plan, response, rawJson, []);
             return StructuredOutputResult<object>.Successful(value!, plan.EffectiveMode, attempt);
         }
-        catch (JsonException ex)
+        catch (Exception ex) when (ex is JsonException or NotSupportedException)
         {
             var diagnostics = new List<ValidationDiagnostic>
             {
@@ -405,4 +417,17 @@ public sealed class StructuredOutputAttemptExecutor
             PromptTokens = response.PromptTokens,
             CompletionTokens = response.CompletionTokens
         };
+
+    private static readonly Regex InvalidSchemaNameChars =
+        new(@"[^A-Za-z0-9_\-]", RegexOptions.Compiled, TimeSpan.FromSeconds(1));
+
+    internal static string NormalizeSchemaName(string derivedName)
+    {
+        var normalized = InvalidSchemaNameChars.Replace(derivedName, "_");
+        if (normalized.Length > 64)
+            normalized = normalized[..64];
+        if (normalized.Length == 0)
+            normalized = "Schema";
+        return normalized;
+    }
 }
