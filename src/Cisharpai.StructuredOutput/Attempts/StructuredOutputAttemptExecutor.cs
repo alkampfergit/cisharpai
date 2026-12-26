@@ -214,12 +214,28 @@ public sealed class StructuredOutputAttemptExecutor
         if (request.ExtraParameters is not { ValueKind: JsonValueKind.Object } extras)
             return null;
 
-        if (extras.EnumerateObject().Any(p =>
-                string.Equals(p.Name, "response_format", StringComparison.OrdinalIgnoreCase)))
-            return $"ExtraParameters contains 'response_format' which conflicts with {plan.EffectiveMode} enforcement mode; remove the override or use SchemaEnforcement.Prompt";
+        foreach (var prop in extras.EnumerateObject())
+        {
+            if (string.Equals(prop.Name, "response_format", StringComparison.OrdinalIgnoreCase))
+                return $"ExtraParameters contains 'response_format' which conflicts with {plan.EffectiveMode} enforcement mode; remove the override or use SchemaEnforcement.Prompt";
+
+            if (string.Equals(prop.Name, "text", StringComparison.OrdinalIgnoreCase)
+                && prop.Value.ValueKind == JsonValueKind.Object
+                && HasFormatProperty(prop.Value))
+                return $"ExtraParameters contains 'text.format' which conflicts with {plan.EffectiveMode} enforcement mode; remove the override or use SchemaEnforcement.Prompt";
+
+            if (string.Equals(prop.Name, "output_config", StringComparison.OrdinalIgnoreCase)
+                && prop.Value.ValueKind == JsonValueKind.Object
+                && HasFormatProperty(prop.Value))
+                return $"ExtraParameters contains 'output_config.format' which conflicts with {plan.EffectiveMode} enforcement mode; remove the override or use SchemaEnforcement.Prompt";
+        }
 
         return null;
     }
+
+    private static bool HasFormatProperty(JsonElement obj) =>
+        obj.EnumerateObject().Any(p =>
+            string.Equals(p.Name, "format", StringComparison.OrdinalIgnoreCase));
 
     private static ChatCompletionRequest InjectSchemaInstruction(
         ChatCompletionRequest request,
