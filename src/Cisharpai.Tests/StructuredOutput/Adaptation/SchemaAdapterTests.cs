@@ -1045,6 +1045,131 @@ public class SchemaAdapterTests
         });
     }
 
+    // --- Round 4b: zero significand normalization ---
+
+    [Test]
+    public void Adapt_NoConst_ZeroMatchesZeroPointZero_RewritesToEnum()
+    {
+        var schema = JsonNode.Parse("""
+            {
+                "type": "object",
+                "properties": {
+                    "value": {
+                        "const": 0,
+                        "enum": [0.0]
+                    }
+                },
+                "required": ["value"],
+                "additionalProperties": false
+            }
+            """)!;
+
+        var adapter = new SchemaAdapter(NoConstProfile);
+        var result = adapter.Adapt(schema, StrictPlan);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.IsCompatible, Is.True,
+                "0 and 0.0 are mathematically equal — must rewrite");
+            var node = result.AdaptedSchema["properties"]!["value"]!.AsObject();
+            Assert.That(node.ContainsKey("const"), Is.False);
+            var enumArray = node["enum"]!.AsArray();
+            Assert.That(enumArray, Has.Count.EqualTo(1));
+        });
+    }
+
+    [Test]
+    public void Adapt_NoConst_NegativeZeroMatchesZero_RewritesToEnum()
+    {
+        var schema = JsonNode.Parse("""
+            {
+                "type": "object",
+                "properties": {
+                    "value": {
+                        "const": -0.0,
+                        "enum": [0]
+                    }
+                },
+                "required": ["value"],
+                "additionalProperties": false
+            }
+            """)!;
+
+        var adapter = new SchemaAdapter(NoConstProfile);
+        var result = adapter.Adapt(schema, StrictPlan);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.IsCompatible, Is.True,
+                "-0.0 and 0 are mathematically equal — must rewrite");
+            var node = result.AdaptedSchema["properties"]!["value"]!.AsObject();
+            Assert.That(node.ContainsKey("const"), Is.False);
+            var enumArray = node["enum"]!.AsArray();
+            Assert.That(enumArray, Has.Count.EqualTo(1));
+        });
+    }
+
+    [Test]
+    public void Adapt_NoConst_ZeroWithExponent_MatchesZero_RewritesToEnum()
+    {
+        var schema = JsonNode.Parse("""
+            {
+                "type": "object",
+                "properties": {
+                    "value": {
+                        "const": 0e12,
+                        "enum": [0]
+                    }
+                },
+                "required": ["value"],
+                "additionalProperties": false
+            }
+            """)!;
+
+        var adapter = new SchemaAdapter(NoConstProfile);
+        var result = adapter.Adapt(schema, StrictPlan);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.IsCompatible, Is.True,
+                "0e12 and 0 are mathematically equal — must rewrite");
+            var node = result.AdaptedSchema["properties"]!["value"]!.AsObject();
+            Assert.That(node.ContainsKey("const"), Is.False);
+            var enumArray = node["enum"]!.AsArray();
+            Assert.That(enumArray, Has.Count.EqualTo(1));
+        });
+    }
+
+    [Test]
+    public void Adapt_NoConst_TinyConstWithZeroInEnum_StillReportsIncompatibility()
+    {
+        var schema = JsonNode.Parse("""
+            {
+                "type": "object",
+                "properties": {
+                    "precision": {
+                        "const": 1e-29,
+                        "enum": [0]
+                    }
+                },
+                "required": ["precision"],
+                "additionalProperties": false
+            }
+            """)!;
+
+        var adapter = new SchemaAdapter(NoConstProfile);
+        var result = adapter.Adapt(schema, StrictPlan);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.IsCompatible, Is.False,
+                "1e-29 and 0 are distinct — must still report incompatibility after zero fix");
+            Assert.That(result.Issues.Any(i =>
+                i.Keyword == "const" &&
+                i.Message.Contains("not included in the existing enum")), Is.True);
+        });
+    }
+
     // --- Round 2 Finding 2: multi-branch nullable anyOf detection ---
 
     [Test]

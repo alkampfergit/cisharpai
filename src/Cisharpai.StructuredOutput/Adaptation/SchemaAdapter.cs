@@ -322,7 +322,10 @@ public sealed class SchemaAdapter : ISchemaAdapter
         if (negative) sig = -sig;
         var exp = explicitExp - fracDigits;
 
-        while (sig != 0 && sig % 10 == 0)
+        if (sig == BigInteger.Zero)
+            return (BigInteger.Zero, BigInteger.Zero);
+
+        while (sig % 10 == 0)
         {
             sig /= 10;
             exp++;
