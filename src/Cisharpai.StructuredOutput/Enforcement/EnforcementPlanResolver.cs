@@ -7,19 +7,22 @@ namespace Cisharpai.StructuredOutput.Enforcement;
 /// <summary>
 /// Resolves an <see cref="EnforcementPlan"/> from the requested mode and
 /// adaptation result. Scoped to a client instance: capability knowledge
-/// is injected at construction.
+/// and caller-permitted Auto paths are injected at construction.
 /// </summary>
 public sealed class EnforcementPlanResolver : IEnforcementPlanResolver
 {
     private readonly SchemaCapabilityProfile _profile;
     private readonly bool _hasJsonOutputFeature;
+    private readonly IReadOnlySet<SchemaEnforcement>? _permittedAutoPaths;
 
     public EnforcementPlanResolver(
         SchemaCapabilityProfile profile,
-        IJsonOutputFeature? jsonOutputFeature)
+        IJsonOutputFeature? jsonOutputFeature,
+        IReadOnlySet<SchemaEnforcement>? permittedAutoPaths = null)
     {
         _profile = profile ?? throw new ArgumentNullException(nameof(profile));
         _hasJsonOutputFeature = jsonOutputFeature is not null;
+        _permittedAutoPaths = permittedAutoPaths;
     }
 
     public EnforcementPlan Resolve(
@@ -30,7 +33,7 @@ public sealed class EnforcementPlanResolver : IEnforcementPlanResolver
         {
             SchemaEnforcement.Strict => ResolveStrict(adaptationResult),
             SchemaEnforcement.JsonMode => ResolveJsonMode(adaptationResult),
-            SchemaEnforcement.Prompt => ResolvePrompt(),
+            SchemaEnforcement.Prompt => ResolvePrompt(adaptationResult),
             SchemaEnforcement.Auto => ResolveAuto(adaptationResult),
             _ => Reject(requestedMode, requestedMode, $"Unknown enforcement mode: {requestedMode}")
         };
@@ -66,9 +69,9 @@ public sealed class EnforcementPlanResolver : IEnforcementPlanResolver
             return Reject(SchemaEnforcement.JsonMode, SchemaEnforcement.JsonMode,
                 "Client does not provide IJsonOutputFeature required for JsonMode dispatch");
 
-        if (!adaptationResult.IsCompatible)
+        if (HasUnsupportedPipelineKeywords(adaptationResult))
             return Reject(SchemaEnforcement.JsonMode, SchemaEnforcement.JsonMode,
-                "Schema contains unsupported keywords that cannot be used even in JsonMode");
+                "Schema contains unsupported pipeline keywords that cannot be validated locally");
 
         return new EnforcementPlan
         {
@@ -80,8 +83,12 @@ public sealed class EnforcementPlanResolver : IEnforcementPlanResolver
         };
     }
 
-    private static EnforcementPlan ResolvePrompt()
+    private static EnforcementPlan ResolvePrompt(SchemaAdaptationResult adaptationResult)
     {
+        if (HasUnsupportedPipelineKeywords(adaptationResult))
+            return Reject(SchemaEnforcement.Prompt, SchemaEnforcement.Prompt,
+                "Schema contains unsupported pipeline keywords that cannot be validated locally");
+
         return new EnforcementPlan
         {
             RequestedMode = SchemaEnforcement.Prompt,
@@ -94,7 +101,12 @@ public sealed class EnforcementPlanResolver : IEnforcementPlanResolver
 
     private EnforcementPlan ResolveAuto(SchemaAdaptationResult adaptationResult)
     {
-        if (_profile.SupportsNativeStrict && adaptationResult.IsCompatible && _hasJsonOutputFeature)
+        bool hasPipelineIssues = HasUnsupportedPipelineKeywords(adaptationResult);
+
+        if (IsAutoPathPermitted(SchemaEnforcement.Strict)
+            && _profile.SupportsNativeStrict
+            && adaptationResult.IsCompatible
+            && _hasJsonOutputFeature)
         {
             return new EnforcementPlan
             {
@@ -106,7 +118,9 @@ public sealed class EnforcementPlanResolver : IEnforcementPlanResolver
             };
         }
 
-        if (_hasJsonOutputFeature && adaptationResult.IsCompatible)
+        if (IsAutoPathPermitted(SchemaEnforcement.JsonMode)
+            && _hasJsonOutputFeature
+            && !hasPipelineIssues)
         {
             return new EnforcementPlan
             {
@@ -118,7 +132,7 @@ public sealed class EnforcementPlanResolver : IEnforcementPlanResolver
             };
         }
 
-        if (adaptationResult.IsCompatible)
+        if (IsAutoPathPermitted(SchemaEnforcement.Prompt) && !hasPipelineIssues)
         {
             return new EnforcementPlan
             {
@@ -131,8 +145,15 @@ public sealed class EnforcementPlanResolver : IEnforcementPlanResolver
         }
 
         return Reject(SchemaEnforcement.Auto, SchemaEnforcement.Auto,
-            "No permitted enforcement path is available: schema is incompatible and no fallback qualifies");
+            "No permitted enforcement path is available: no fallback qualifies among the caller-permitted modes");
     }
+
+    private bool IsAutoPathPermitted(SchemaEnforcement mode) =>
+        _permittedAutoPaths is null || _permittedAutoPaths.Contains(mode);
+
+    private static bool HasUnsupportedPipelineKeywords(SchemaAdaptationResult adaptationResult) =>
+        adaptationResult.Issues.Any(i =>
+            i.Keyword is not null && !SupportedKeywords.IsRecognized(i.Keyword));
 
     private static EnforcementPlan Reject(
         SchemaEnforcement requested, SchemaEnforcement effective, string reason)

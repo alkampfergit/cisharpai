@@ -1,3 +1,4 @@
+using System.Collections.Frozen;
 using System.Text.Json.Nodes;
 using Cisharpai.Features.Chat;
 using Cisharpai.StructuredOutput.Adaptation;
@@ -16,11 +17,22 @@ public class EnforcementPlanResolverTests
         IsCompatible = true
     };
 
-    private static readonly SchemaAdaptationResult IncompatibleAdaptation = new()
+    private static readonly SchemaAdaptationResult ProviderOnlyIncompatibleAdaptation = new()
     {
         AdaptedSchema = JsonNode.Parse("""{"type":"object"}""")!,
         IsCompatible = false,
-        Issues = [new ValidationDiagnostic("$.items", "anyOf is not supported")]
+        Issues = [new ValidationDiagnostic("$.items", "Provider does not support anyOf.", "$.items/anyOf", "anyOf")]
+    };
+
+    private static readonly SchemaAdaptationResult PipelineIncompatibleAdaptation = new()
+    {
+        AdaptedSchema = JsonNode.Parse("""{"type":"object"}""")!,
+        IsCompatible = false,
+        Issues = [new ValidationDiagnostic(
+            "$.properties.data/patternProperties",
+            "Unsupported keyword \"patternProperties\" is not recognized by the structured-output pipeline.",
+            "$.properties.data/patternProperties",
+            "patternProperties")]
     };
 
     private static IJsonOutputFeature CreateJsonFeature() =>
@@ -70,7 +82,7 @@ public class EnforcementPlanResolverTests
         var profile = new SchemaCapabilityProfile { SupportsNativeStrict = true };
         var resolver = new EnforcementPlanResolver(profile, CreateJsonFeature());
 
-        var plan = resolver.Resolve(SchemaEnforcement.Strict, IncompatibleAdaptation);
+        var plan = resolver.Resolve(SchemaEnforcement.Strict, ProviderOnlyIncompatibleAdaptation);
 
         Assert.Multiple(() =>
         {
@@ -150,17 +162,34 @@ public class EnforcementPlanResolverTests
     }
 
     [Test]
-    public void JsonMode_IncompatibleSchema_Rejects()
+    public void JsonMode_ProviderOnlyIncompatibleSchema_StillSupported()
     {
         var profile = SchemaCapabilityProfile.Permissive;
         var resolver = new EnforcementPlanResolver(profile, CreateJsonFeature());
 
-        var plan = resolver.Resolve(SchemaEnforcement.JsonMode, IncompatibleAdaptation);
+        var plan = resolver.Resolve(SchemaEnforcement.JsonMode, ProviderOnlyIncompatibleAdaptation);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(plan.IsSupported, Is.True,
+                "Provider-only restrictions do not block JsonMode — library validates locally");
+            Assert.That(plan.EffectiveMode, Is.EqualTo(SchemaEnforcement.JsonMode));
+            Assert.That(plan.LibraryValidatesSchema, Is.True);
+        });
+    }
+
+    [Test]
+    public void JsonMode_PipelineUnsupportedKeyword_Rejects()
+    {
+        var profile = SchemaCapabilityProfile.Permissive;
+        var resolver = new EnforcementPlanResolver(profile, CreateJsonFeature());
+
+        var plan = resolver.Resolve(SchemaEnforcement.JsonMode, PipelineIncompatibleAdaptation);
 
         Assert.Multiple(() =>
         {
             Assert.That(plan.IsSupported, Is.False);
-            Assert.That(plan.RejectionReason, Does.Contain("unsupported keywords"));
+            Assert.That(plan.RejectionReason, Does.Contain("unsupported pipeline keywords"));
         });
     }
 
@@ -187,14 +216,35 @@ public class EnforcementPlanResolverTests
     }
 
     [Test]
-    public void Prompt_IncompatibleSchema_StillSupported()
+    public void Prompt_ProviderOnlyIncompatibleSchema_StillSupported()
     {
         var resolver = new EnforcementPlanResolver(
             SchemaCapabilityProfile.Permissive, jsonOutputFeature: null);
 
-        var plan = resolver.Resolve(SchemaEnforcement.Prompt, IncompatibleAdaptation);
+        var plan = resolver.Resolve(SchemaEnforcement.Prompt, ProviderOnlyIncompatibleAdaptation);
 
-        Assert.That(plan.IsSupported, Is.True);
+        Assert.Multiple(() =>
+        {
+            Assert.That(plan.IsSupported, Is.True,
+                "Provider-only restrictions do not block Prompt — library validates locally");
+            Assert.That(plan.EffectiveMode, Is.EqualTo(SchemaEnforcement.Prompt));
+            Assert.That(plan.LibraryValidatesSchema, Is.True);
+        });
+    }
+
+    [Test]
+    public void Prompt_PipelineUnsupportedKeyword_Rejects()
+    {
+        var resolver = new EnforcementPlanResolver(
+            SchemaCapabilityProfile.Permissive, jsonOutputFeature: null);
+
+        var plan = resolver.Resolve(SchemaEnforcement.Prompt, PipelineIncompatibleAdaptation);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(plan.IsSupported, Is.False);
+            Assert.That(plan.RejectionReason, Does.Contain("unsupported pipeline keywords"));
+        });
     }
 
     #endregion
@@ -236,18 +286,38 @@ public class EnforcementPlanResolverTests
     }
 
     [Test]
-    public void Auto_IncompatibleSchema_JsonFeature_SkipsStrictAndJsonMode_ResolvesToPrompt()
+    public void Auto_ProviderOnlyIncompatibleSchema_JsonFeature_FallsToJsonMode()
     {
         var profile = new SchemaCapabilityProfile { SupportsNativeStrict = true };
         var resolver = new EnforcementPlanResolver(profile, CreateJsonFeature());
 
-        var plan = resolver.Resolve(SchemaEnforcement.Auto, IncompatibleAdaptation);
+        var plan = resolver.Resolve(SchemaEnforcement.Auto, ProviderOnlyIncompatibleAdaptation);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(plan.IsSupported, Is.True,
+                "Provider-only restrictions skip Strict but JsonMode validates locally");
+            Assert.That(plan.RequestedMode, Is.EqualTo(SchemaEnforcement.Auto));
+            Assert.That(plan.EffectiveMode, Is.EqualTo(SchemaEnforcement.JsonMode));
+            Assert.That(plan.ProviderEnforcesSchema, Is.False);
+            Assert.That(plan.LibraryValidatesSchema, Is.True);
+        });
+    }
+
+    [Test]
+    public void Auto_PipelineUnsupportedKeyword_AllPathsReject()
+    {
+        var profile = new SchemaCapabilityProfile { SupportsNativeStrict = true };
+        var resolver = new EnforcementPlanResolver(profile, CreateJsonFeature());
+
+        var plan = resolver.Resolve(SchemaEnforcement.Auto, PipelineIncompatibleAdaptation);
 
         Assert.Multiple(() =>
         {
             Assert.That(plan.IsSupported, Is.False,
-                "Auto rejects when schema is incompatible — no path qualifies without compatible schema");
+                "Pipeline keywords block all modes including fallbacks");
             Assert.That(plan.RequestedMode, Is.EqualTo(SchemaEnforcement.Auto));
+            Assert.That(plan.RejectionReason, Does.Contain("No permitted enforcement path"));
         });
     }
 
@@ -269,17 +339,118 @@ public class EnforcementPlanResolverTests
     }
 
     [Test]
-    public void Auto_NoJsonFeature_IncompatibleSchema_Rejects()
+    public void Auto_NoJsonFeature_ProviderOnlyIncompatibleSchema_FallsToPrompt()
     {
         var profile = SchemaCapabilityProfile.Permissive;
         var resolver = new EnforcementPlanResolver(profile, jsonOutputFeature: null);
 
-        var plan = resolver.Resolve(SchemaEnforcement.Auto, IncompatibleAdaptation);
+        var plan = resolver.Resolve(SchemaEnforcement.Auto, ProviderOnlyIncompatibleAdaptation);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(plan.IsSupported, Is.True,
+                "Provider-only restrictions do not block Prompt fallback");
+            Assert.That(plan.RequestedMode, Is.EqualTo(SchemaEnforcement.Auto));
+            Assert.That(plan.EffectiveMode, Is.EqualTo(SchemaEnforcement.Prompt));
+        });
+    }
+
+    [Test]
+    public void Auto_NoJsonFeature_PipelineUnsupportedKeyword_Rejects()
+    {
+        var profile = SchemaCapabilityProfile.Permissive;
+        var resolver = new EnforcementPlanResolver(profile, jsonOutputFeature: null);
+
+        var plan = resolver.Resolve(SchemaEnforcement.Auto, PipelineIncompatibleAdaptation);
 
         Assert.Multiple(() =>
         {
             Assert.That(plan.IsSupported, Is.False);
             Assert.That(plan.RejectionReason, Does.Contain("No permitted enforcement path"));
+        });
+    }
+
+    [Test]
+    public void Auto_PermittedPaths_RestrictsToJsonModeAndPrompt()
+    {
+        var profile = new SchemaCapabilityProfile { SupportsNativeStrict = true };
+        var permitted = new[] { SchemaEnforcement.JsonMode, SchemaEnforcement.Prompt }.ToFrozenSet();
+        var resolver = new EnforcementPlanResolver(profile, CreateJsonFeature(), permitted);
+
+        var plan = resolver.Resolve(SchemaEnforcement.Auto, CompatibleAdaptation);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(plan.IsSupported, Is.True);
+            Assert.That(plan.RequestedMode, Is.EqualTo(SchemaEnforcement.Auto));
+            Assert.That(plan.EffectiveMode, Is.EqualTo(SchemaEnforcement.JsonMode),
+                "Strict is not permitted so Auto falls to JsonMode");
+        });
+    }
+
+    [Test]
+    public void Auto_PermittedPaths_PromptOnly_ResolvesToPrompt()
+    {
+        var profile = new SchemaCapabilityProfile { SupportsNativeStrict = true };
+        var permitted = new[] { SchemaEnforcement.Prompt }.ToFrozenSet();
+        var resolver = new EnforcementPlanResolver(profile, CreateJsonFeature(), permitted);
+
+        var plan = resolver.Resolve(SchemaEnforcement.Auto, CompatibleAdaptation);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(plan.IsSupported, Is.True);
+            Assert.That(plan.EffectiveMode, Is.EqualTo(SchemaEnforcement.Prompt));
+        });
+    }
+
+    [Test]
+    public void Auto_PermittedPaths_StrictOnly_IncompatibleSchema_Rejects()
+    {
+        var profile = new SchemaCapabilityProfile { SupportsNativeStrict = true };
+        var permitted = new[] { SchemaEnforcement.Strict }.ToFrozenSet();
+        var resolver = new EnforcementPlanResolver(profile, CreateJsonFeature(), permitted);
+
+        var plan = resolver.Resolve(SchemaEnforcement.Auto, ProviderOnlyIncompatibleAdaptation);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(plan.IsSupported, Is.False,
+                "Only Strict is permitted but schema is incompatible");
+            Assert.That(plan.RejectionReason, Does.Contain("No permitted enforcement path"));
+        });
+    }
+
+    [Test]
+    public void Auto_PermittedPaths_Empty_Rejects()
+    {
+        var profile = new SchemaCapabilityProfile { SupportsNativeStrict = true };
+        var permitted = Array.Empty<SchemaEnforcement>().ToFrozenSet();
+        var resolver = new EnforcementPlanResolver(profile, CreateJsonFeature(), permitted);
+
+        var plan = resolver.Resolve(SchemaEnforcement.Auto, CompatibleAdaptation);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(plan.IsSupported, Is.False,
+                "No paths are permitted, so Auto must reject");
+            Assert.That(plan.RejectionReason, Does.Contain("No permitted enforcement path"));
+        });
+    }
+
+    [Test]
+    public void Auto_PermittedPaths_Null_UsesAllPaths()
+    {
+        var profile = new SchemaCapabilityProfile { SupportsNativeStrict = true };
+        var resolver = new EnforcementPlanResolver(profile, CreateJsonFeature(), permittedAutoPaths: null);
+
+        var plan = resolver.Resolve(SchemaEnforcement.Auto, CompatibleAdaptation);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(plan.IsSupported, Is.True);
+            Assert.That(plan.EffectiveMode, Is.EqualTo(SchemaEnforcement.Strict),
+                "Null means all paths permitted — strongest path selected");
         });
     }
 
@@ -428,6 +599,40 @@ public class EnforcementPlanResolverTests
             Assert.That(openAiPlan.IsSupported, Is.True);
             Assert.That(azureAiPlan.IsSupported, Is.False,
                 "Must not reuse guarantees across unrelated deployments");
+        });
+    }
+
+    [Test]
+    public void Strict_PipelineUnsupportedKeyword_Rejects()
+    {
+        var profile = new SchemaCapabilityProfile { SupportsNativeStrict = true };
+        var resolver = new EnforcementPlanResolver(profile, CreateJsonFeature());
+
+        var plan = resolver.Resolve(SchemaEnforcement.Strict, PipelineIncompatibleAdaptation);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(plan.IsSupported, Is.False);
+            Assert.That(plan.RejectionReason, Does.Contain("not compatible"),
+                "Pipeline keywords cause IsCompatible=false which rejects Strict");
+        });
+    }
+
+    [Test]
+    public void Auto_RestrictedFallback_ZeroCallsOnRejection()
+    {
+        var profile = new SchemaCapabilityProfile { SupportsNativeStrict = false };
+        var permitted = new[] { SchemaEnforcement.Strict }.ToFrozenSet();
+        var resolver = new EnforcementPlanResolver(profile, CreateJsonFeature(), permitted);
+
+        var plan = resolver.Resolve(SchemaEnforcement.Auto, CompatibleAdaptation);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(plan.IsSupported, Is.False,
+                "Only Strict is permitted but no native strict support — zero calls");
+            Assert.That(plan.ProviderEnforcesSchema, Is.False);
+            Assert.That(plan.RejectionReason, Does.Contain("No permitted enforcement path"));
         });
     }
 
