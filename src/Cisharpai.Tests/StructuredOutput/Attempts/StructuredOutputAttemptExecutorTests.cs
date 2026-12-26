@@ -2689,6 +2689,66 @@ public class StructuredOutputAttemptExecutorTests
             Arg.Any<CancellationToken>());
     }
 
+    [TestCase("null")]
+    [TestCase("[]")]
+    [TestCase("\"plain\"")]
+    [TestCase("42")]
+    [TestCase("true")]
+    public async Task Generic_ExtraParameters_WithTextNonObject_RejectsBeforeDispatch(string replacement)
+    {
+        ConfigureClientResponse("""{"Name":"Alice"}""");
+        var extras = JsonDocument.Parse($$$"""{"text":{{{replacement}}},"temperature":0.5}""")
+            .RootElement;
+        var request = new ChatCompletionRequest(
+            Messages: [new LlmMessage(LlmRole.User, "Test")],
+            ExtraParameters: extras);
+
+        var result = await _executor.ExecuteAsync<TestDto>(
+            request, new StructuredOutputOptions());
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.IsSuccess, Is.False);
+            Assert.That(result.ErrorMessage, Does.Contain("'text'"));
+            Assert.That(result.ErrorMessage, Does.Contain("non-object"));
+        });
+        await _jsonOutputFeature.DidNotReceive().GetChatCompletionWithJsonOutputAsync(
+            Arg.Any<ChatCompletionRequest>(), Arg.Any<JsonOutputOptions>(),
+            Arg.Any<CancellationToken>());
+        await _client.DidNotReceive().GetChatCompletionAsync(
+            Arg.Any<ChatCompletionRequest>(), Arg.Any<CancellationToken>());
+    }
+
+    [TestCase("null")]
+    [TestCase("[]")]
+    [TestCase("\"plain\"")]
+    [TestCase("42")]
+    [TestCase("true")]
+    public async Task Generic_ExtraParameters_WithOutputConfigNonObject_RejectsBeforeDispatch(string replacement)
+    {
+        ConfigureClientResponse("""{"Name":"Alice"}""");
+        var extras = JsonDocument.Parse($$$"""{"output_config":{{{replacement}}},"temperature":0.5}""")
+            .RootElement;
+        var request = new ChatCompletionRequest(
+            Messages: [new LlmMessage(LlmRole.User, "Test")],
+            ExtraParameters: extras);
+
+        var result = await _executor.ExecuteAsync<TestDto>(
+            request, new StructuredOutputOptions());
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.IsSuccess, Is.False);
+            Assert.That(result.ErrorMessage, Does.Contain("'output_config'"));
+            Assert.That(result.ErrorMessage, Does.Contain("non-object"));
+        });
+        await _jsonOutputFeature.DidNotReceive().GetChatCompletionWithJsonOutputAsync(
+            Arg.Any<ChatCompletionRequest>(), Arg.Any<JsonOutputOptions>(),
+            Arg.Any<CancellationToken>());
+        await _client.DidNotReceive().GetChatCompletionAsync(
+            Arg.Any<ChatCompletionRequest>(), Arg.Any<CancellationToken>());
+    }
+
     #endregion
 
     #region Helpers

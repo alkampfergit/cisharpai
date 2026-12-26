@@ -209,6 +209,8 @@ public sealed class StructuredOutputAttemptExecutor
         }
     }
 
+    private static readonly string[] FormatParentKeys = ["text", "output_config"];
+
     private static string? ValidateExtraParametersConflict(
         ChatCompletionRequest request, EnforcementPlan plan)
     {
@@ -220,15 +222,28 @@ public sealed class StructuredOutputAttemptExecutor
             if (string.Equals(prop.Name, "response_format", StringComparison.OrdinalIgnoreCase))
                 return $"ExtraParameters contains 'response_format' which conflicts with {plan.EffectiveMode} enforcement mode; remove the override or use SchemaEnforcement.Prompt";
 
-            if (string.Equals(prop.Name, "text", StringComparison.OrdinalIgnoreCase)
-                && prop.Value.ValueKind == JsonValueKind.Object
-                && HasFormatProperty(prop.Value))
-                return $"ExtraParameters contains 'text.format' which conflicts with {plan.EffectiveMode} enforcement mode; remove the override or use SchemaEnforcement.Prompt";
+            var parentConflict = ValidateFormatParentKey(prop, plan);
+            if (parentConflict is not null)
+                return parentConflict;
+        }
 
-            if (string.Equals(prop.Name, "output_config", StringComparison.OrdinalIgnoreCase)
-                && prop.Value.ValueKind == JsonValueKind.Object
-                && HasFormatProperty(prop.Value))
-                return $"ExtraParameters contains 'output_config.format' which conflicts with {plan.EffectiveMode} enforcement mode; remove the override or use SchemaEnforcement.Prompt";
+        return null;
+    }
+
+    private static string? ValidateFormatParentKey(JsonProperty prop, EnforcementPlan plan)
+    {
+        foreach (var key in FormatParentKeys)
+        {
+            if (!string.Equals(prop.Name, key, StringComparison.OrdinalIgnoreCase))
+                continue;
+
+            if (prop.Value.ValueKind != JsonValueKind.Object)
+                return $"ExtraParameters replaces '{key}' with a non-object value which removes the native format during merge; this conflicts with {plan.EffectiveMode} enforcement mode";
+
+            if (HasFormatProperty(prop.Value))
+                return $"ExtraParameters contains '{key}.format' which conflicts with {plan.EffectiveMode} enforcement mode; remove the override or use SchemaEnforcement.Prompt";
+
+            return null;
         }
 
         return null;
