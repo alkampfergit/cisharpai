@@ -56,6 +56,12 @@ public sealed class StructuredOutputAttemptExecutor
                 plan with { IsSupported = false, RejectionReason = dispatchRejection },
                 adaptationResult.Issues);
 
+        var conflictRejection = ValidateExtraParametersConflict(request, plan);
+        if (conflictRejection is not null)
+            return PreflightRejection<T>(
+                plan with { IsSupported = false, RejectionReason = conflictRejection },
+                adaptationResult.Issues);
+
         ct.ThrowIfCancellationRequested();
 
         var schemaName = options.SchemaName ?? NormalizeSchemaName(typeof(T).Name);
@@ -95,6 +101,12 @@ public sealed class StructuredOutputAttemptExecutor
                 plan with { IsSupported = false, RejectionReason = dispatchRejection },
                 adaptationResult.Issues);
 
+        var conflictRejection = ValidateExtraParametersConflict(request, plan);
+        if (conflictRejection is not null)
+            return PreflightRejection<object>(
+                plan with { IsSupported = false, RejectionReason = conflictRejection },
+                adaptationResult.Issues);
+
         ct.ThrowIfCancellationRequested();
 
         var schemaName = options.SchemaName ?? NormalizeSchemaName(targetType.Name);
@@ -130,6 +142,12 @@ public sealed class StructuredOutputAttemptExecutor
         if (dispatchRejection is not null)
             return PreflightRejection<JsonElement>(
                 plan with { IsSupported = false, RejectionReason = dispatchRejection },
+                adaptationResult.Issues);
+
+        var conflictRejection = ValidateExtraParametersConflict(request, plan);
+        if (conflictRejection is not null)
+            return PreflightRejection<JsonElement>(
+                plan with { IsSupported = false, RejectionReason = conflictRejection },
                 adaptationResult.Issues);
 
         ct.ThrowIfCancellationRequested();
@@ -189,6 +207,35 @@ public sealed class StructuredOutputAttemptExecutor
                 return $"Unsupported effective mode: {plan.EffectiveMode}";
         }
     }
+
+    private static string? ValidateExtraParametersConflict(
+        ChatCompletionRequest request, EnforcementPlan plan)
+    {
+        if (request.ExtraParameters is not { ValueKind: JsonValueKind.Object } extras)
+            return null;
+
+        foreach (var prop in extras.EnumerateObject())
+        {
+            if (string.Equals(prop.Name, "response_format", StringComparison.OrdinalIgnoreCase))
+                return $"ExtraParameters contains 'response_format' which conflicts with {plan.EffectiveMode} enforcement mode; remove the override or use SchemaEnforcement.Prompt";
+
+            if (string.Equals(prop.Name, "text", StringComparison.OrdinalIgnoreCase)
+                && prop.Value.ValueKind == JsonValueKind.Object
+                && HasFormatProperty(prop.Value))
+                return $"ExtraParameters contains 'text.format' which conflicts with {plan.EffectiveMode} enforcement mode; remove the override or use SchemaEnforcement.Prompt";
+
+            if (string.Equals(prop.Name, "output_config", StringComparison.OrdinalIgnoreCase)
+                && prop.Value.ValueKind == JsonValueKind.Object
+                && HasFormatProperty(prop.Value))
+                return $"ExtraParameters contains 'output_config.format' which conflicts with {plan.EffectiveMode} enforcement mode; remove the override or use SchemaEnforcement.Prompt";
+        }
+
+        return null;
+    }
+
+    private static bool HasFormatProperty(JsonElement obj) =>
+        obj.EnumerateObject().Any(p =>
+            string.Equals(p.Name, "format", StringComparison.OrdinalIgnoreCase));
 
     private static ChatCompletionRequest InjectSchemaInstruction(
         ChatCompletionRequest request,

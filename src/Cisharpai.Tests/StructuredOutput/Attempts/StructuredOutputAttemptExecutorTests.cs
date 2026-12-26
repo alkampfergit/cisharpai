@@ -1681,6 +1681,247 @@ public class StructuredOutputAttemptExecutorTests
 
     #endregion
 
+    #region ExtraParameters conflict detection
+
+    [Test]
+    public async Task Generic_ExtraParameters_WithResponseFormat_RejectsBeforeDispatch()
+    {
+        ConfigureClientResponse("""{"Name":"Alice"}""");
+        var extras = JsonDocument.Parse("""{"response_format":{"type":"json_object"},"temperature":0.5}""")
+            .RootElement;
+        var request = new ChatCompletionRequest(
+            Messages: [new LlmMessage(LlmRole.User, "Test")],
+            ExtraParameters: extras);
+
+        var result = await _executor.ExecuteAsync<TestDto>(
+            request, new StructuredOutputOptions());
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.IsSuccess, Is.False);
+            Assert.That(result.ErrorMessage, Does.Contain("response_format"));
+            Assert.That(result.ErrorMessage, Does.Contain("conflicts"));
+        });
+        await _jsonOutputFeature.DidNotReceive().GetChatCompletionWithJsonOutputAsync(
+            Arg.Any<ChatCompletionRequest>(), Arg.Any<JsonOutputOptions>(),
+            Arg.Any<CancellationToken>());
+        await _client.DidNotReceive().GetChatCompletionAsync(
+            Arg.Any<ChatCompletionRequest>(), Arg.Any<CancellationToken>());
+    }
+
+    [Test]
+    public async Task Generic_ExtraParameters_WithUnrelatedKeys_Succeeds()
+    {
+        const string json = """{"Name":"Alice"}""";
+        ConfigureClientResponse(json);
+        var extras = JsonDocument.Parse("""{"temperature":0.5,"top_p":0.9}""")
+            .RootElement;
+        var request = new ChatCompletionRequest(
+            Messages: [new LlmMessage(LlmRole.User, "Test")],
+            ExtraParameters: extras);
+
+        var result = await _executor.ExecuteAsync<TestDto>(
+            request, new StructuredOutputOptions());
+
+        Assert.That(result.IsSuccess, Is.True);
+    }
+
+    [Test]
+    public async Task Generic_ExtraParameters_Null_Succeeds()
+    {
+        const string json = """{"Name":"Alice"}""";
+        ConfigureClientResponse(json);
+
+        var result = await _executor.ExecuteAsync<TestDto>(
+            CreateRequest(), new StructuredOutputOptions());
+
+        Assert.That(result.IsSuccess, Is.True);
+    }
+
+    [Test]
+    public async Task RuntimeType_ExtraParameters_WithResponseFormat_RejectsBeforeDispatch()
+    {
+        ConfigureClientResponse("""{"Name":"Alice"}""");
+        var extras = JsonDocument.Parse("""{"response_format":{"type":"text"}}""")
+            .RootElement;
+        var request = new ChatCompletionRequest(
+            Messages: [new LlmMessage(LlmRole.User, "Test")],
+            ExtraParameters: extras);
+
+        var result = await _executor.ExecuteAsync(
+            request, typeof(TestDto), new StructuredOutputOptions());
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.IsSuccess, Is.False);
+            Assert.That(result.ErrorMessage, Does.Contain("response_format"));
+        });
+        await _jsonOutputFeature.DidNotReceive().GetChatCompletionWithJsonOutputAsync(
+            Arg.Any<ChatCompletionRequest>(), Arg.Any<JsonOutputOptions>(),
+            Arg.Any<CancellationToken>());
+    }
+
+    [Test]
+    public async Task ExplicitSchema_ExtraParameters_WithResponseFormat_RejectsBeforeDispatch()
+    {
+        ConfigureClientResponse("""{"value":42}""");
+        var extras = JsonDocument.Parse("""{"response_format":{"type":"json_object"}}""")
+            .RootElement;
+        var request = new ChatCompletionRequest(
+            Messages: [new LlmMessage(LlmRole.User, "Test")],
+            ExtraParameters: extras);
+        var explicitSchema = JsonNode.Parse("""{"type":"object"}""")!;
+
+        var result = await _executor.ExecuteAsync(
+            request, explicitSchema, new StructuredOutputOptions());
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.IsSuccess, Is.False);
+            Assert.That(result.ErrorMessage, Does.Contain("response_format"));
+        });
+        await _jsonOutputFeature.DidNotReceive().GetChatCompletionWithJsonOutputAsync(
+            Arg.Any<ChatCompletionRequest>(), Arg.Any<JsonOutputOptions>(),
+            Arg.Any<CancellationToken>());
+    }
+
+    [Test]
+    public async Task Generic_ExtraParameters_WithTextFormat_RejectsBeforeDispatch()
+    {
+        ConfigureClientResponse("""{"Name":"Alice"}""");
+        var extras = JsonDocument.Parse("""{"text":{"format":"json"},"temperature":0.5}""")
+            .RootElement;
+        var request = new ChatCompletionRequest(
+            Messages: [new LlmMessage(LlmRole.User, "Test")],
+            ExtraParameters: extras);
+
+        var result = await _executor.ExecuteAsync<TestDto>(
+            request, new StructuredOutputOptions());
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.IsSuccess, Is.False);
+            Assert.That(result.ErrorMessage, Does.Contain("text.format"));
+            Assert.That(result.ErrorMessage, Does.Contain("conflicts"));
+        });
+        await _jsonOutputFeature.DidNotReceive().GetChatCompletionWithJsonOutputAsync(
+            Arg.Any<ChatCompletionRequest>(), Arg.Any<JsonOutputOptions>(),
+            Arg.Any<CancellationToken>());
+        await _client.DidNotReceive().GetChatCompletionAsync(
+            Arg.Any<ChatCompletionRequest>(), Arg.Any<CancellationToken>());
+    }
+
+    [Test]
+    public async Task Generic_ExtraParameters_WithOutputConfigFormat_RejectsBeforeDispatch()
+    {
+        ConfigureClientResponse("""{"Name":"Alice"}""");
+        var extras = JsonDocument.Parse("""{"output_config":{"format":"json"},"temperature":0.5}""")
+            .RootElement;
+        var request = new ChatCompletionRequest(
+            Messages: [new LlmMessage(LlmRole.User, "Test")],
+            ExtraParameters: extras);
+
+        var result = await _executor.ExecuteAsync<TestDto>(
+            request, new StructuredOutputOptions());
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.IsSuccess, Is.False);
+            Assert.That(result.ErrorMessage, Does.Contain("output_config.format"));
+            Assert.That(result.ErrorMessage, Does.Contain("conflicts"));
+        });
+        await _jsonOutputFeature.DidNotReceive().GetChatCompletionWithJsonOutputAsync(
+            Arg.Any<ChatCompletionRequest>(), Arg.Any<JsonOutputOptions>(),
+            Arg.Any<CancellationToken>());
+        await _client.DidNotReceive().GetChatCompletionAsync(
+            Arg.Any<ChatCompletionRequest>(), Arg.Any<CancellationToken>());
+    }
+
+    [Test]
+    public async Task Generic_ExtraParameters_WithTextNoFormat_Succeeds()
+    {
+        const string json = """{"Name":"Alice"}""";
+        ConfigureClientResponse(json);
+        var extras = JsonDocument.Parse("""{"text":{"type":"plain"},"temperature":0.5}""")
+            .RootElement;
+        var request = new ChatCompletionRequest(
+            Messages: [new LlmMessage(LlmRole.User, "Test")],
+            ExtraParameters: extras);
+
+        var result = await _executor.ExecuteAsync<TestDto>(
+            request, new StructuredOutputOptions());
+
+        Assert.That(result.IsSuccess, Is.True,
+            "text without format key is unrelated and should not conflict");
+    }
+
+    [Test]
+    public async Task Generic_ExtraParameters_WithOutputConfigNoFormat_Succeeds()
+    {
+        const string json = """{"Name":"Alice"}""";
+        ConfigureClientResponse(json);
+        var extras = JsonDocument.Parse("""{"output_config":{"mode":"chat"},"temperature":0.5}""")
+            .RootElement;
+        var request = new ChatCompletionRequest(
+            Messages: [new LlmMessage(LlmRole.User, "Test")],
+            ExtraParameters: extras);
+
+        var result = await _executor.ExecuteAsync<TestDto>(
+            request, new StructuredOutputOptions());
+
+        Assert.That(result.IsSuccess, Is.True,
+            "output_config without format key is unrelated and should not conflict");
+    }
+
+    [Test]
+    public async Task RuntimeType_ExtraParameters_WithTextFormat_RejectsBeforeDispatch()
+    {
+        ConfigureClientResponse("""{"Name":"Alice"}""");
+        var extras = JsonDocument.Parse("""{"text":{"format":"json"}}""")
+            .RootElement;
+        var request = new ChatCompletionRequest(
+            Messages: [new LlmMessage(LlmRole.User, "Test")],
+            ExtraParameters: extras);
+
+        var result = await _executor.ExecuteAsync(
+            request, typeof(TestDto), new StructuredOutputOptions());
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.IsSuccess, Is.False);
+            Assert.That(result.ErrorMessage, Does.Contain("text.format"));
+        });
+        await _jsonOutputFeature.DidNotReceive().GetChatCompletionWithJsonOutputAsync(
+            Arg.Any<ChatCompletionRequest>(), Arg.Any<JsonOutputOptions>(),
+            Arg.Any<CancellationToken>());
+    }
+
+    [Test]
+    public async Task ExplicitSchema_ExtraParameters_WithOutputConfigFormat_RejectsBeforeDispatch()
+    {
+        ConfigureClientResponse("""{"value":42}""");
+        var extras = JsonDocument.Parse("""{"output_config":{"format":"json"}}""")
+            .RootElement;
+        var request = new ChatCompletionRequest(
+            Messages: [new LlmMessage(LlmRole.User, "Test")],
+            ExtraParameters: extras);
+        var explicitSchema = JsonNode.Parse("""{"type":"object"}""")!;
+
+        var result = await _executor.ExecuteAsync(
+            request, explicitSchema, new StructuredOutputOptions());
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.IsSuccess, Is.False);
+            Assert.That(result.ErrorMessage, Does.Contain("output_config.format"));
+        });
+        await _jsonOutputFeature.DidNotReceive().GetChatCompletionWithJsonOutputAsync(
+            Arg.Any<ChatCompletionRequest>(), Arg.Any<JsonOutputOptions>(),
+            Arg.Any<CancellationToken>());
+    }
+
+    #endregion
+
     #region Helpers
 
     private static ChatCompletionRequest CreateRequest() =>
