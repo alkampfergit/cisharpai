@@ -952,6 +952,99 @@ public class SchemaAdapterTests
         });
     }
 
+    // --- Round 4: exact JSON number comparison without decimal rounding ---
+
+    [Test]
+    public void Adapt_NoConst_TinyConstWithZeroInEnum_ReportsIncompatibility()
+    {
+        var schema = JsonNode.Parse("""
+            {
+                "type": "object",
+                "properties": {
+                    "precision": {
+                        "const": 1e-29,
+                        "enum": [0]
+                    }
+                },
+                "required": ["precision"],
+                "additionalProperties": false
+            }
+            """)!;
+
+        var adapter = new SchemaAdapter(NoConstProfile);
+        var result = adapter.Adapt(schema, StrictPlan);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.IsCompatible, Is.False,
+                "1e-29 and 0 are distinct — must report incompatibility");
+            Assert.That(result.Issues.Any(i =>
+                i.Keyword == "const" &&
+                i.Message.Contains("not included in the existing enum")), Is.True);
+        });
+    }
+
+    [Test]
+    public void Adapt_NoConst_DistinctHighPrecisionNumbers_ReportsIncompatibility()
+    {
+        var schema = JsonNode.Parse("""
+            {
+                "type": "object",
+                "properties": {
+                    "value": {
+                        "const": 1.00000000000000000001,
+                        "enum": [1.00000000000000000002]
+                    }
+                },
+                "required": ["value"],
+                "additionalProperties": false
+            }
+            """)!;
+
+        var adapter = new SchemaAdapter(NoConstProfile);
+        var result = adapter.Adapt(schema, StrictPlan);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.IsCompatible, Is.False,
+                "High-precision distinct numbers must not be rounded to equal");
+            Assert.That(result.Issues.Any(i =>
+                i.Keyword == "const" &&
+                i.Message.Contains("not included in the existing enum")), Is.True);
+        });
+    }
+
+    [Test]
+    public void Adapt_NoConst_EquivalentSpellings_RewritesToIntersection()
+    {
+        var schema = JsonNode.Parse("""
+            {
+                "type": "object",
+                "properties": {
+                    "value": {
+                        "const": 1e-29,
+                        "enum": [10e-30, 42]
+                    }
+                },
+                "required": ["value"],
+                "additionalProperties": false
+            }
+            """)!;
+
+        var adapter = new SchemaAdapter(NoConstProfile);
+        var result = adapter.Adapt(schema, StrictPlan);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.IsCompatible, Is.True,
+                "1e-29 and 10e-30 are mathematically equal — must rewrite");
+            var node = result.AdaptedSchema["properties"]!["value"]!.AsObject();
+            Assert.That(node.ContainsKey("const"), Is.False);
+            var enumArray = node["enum"]!.AsArray();
+            Assert.That(enumArray, Has.Count.EqualTo(1));
+        });
+    }
+
     // --- Round 2 Finding 2: multi-branch nullable anyOf detection ---
 
     [Test]

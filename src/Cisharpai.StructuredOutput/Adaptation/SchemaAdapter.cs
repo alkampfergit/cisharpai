@@ -1,3 +1,5 @@
+using System.Globalization;
+using System.Numerics;
 using System.Text.Json.Nodes;
 using Cisharpai.StructuredOutput.Contracts;
 
@@ -266,13 +268,67 @@ public sealed class SchemaAdapter : ISchemaAdapter
 
     private static bool JsonValueEqual(JsonValue a, JsonValue b)
     {
-        if (a.TryGetValue<decimal>(out var da) && b.TryGetValue<decimal>(out var db))
-            return da == db;
+        if (a.TryGetValue<double>(out _) && b.TryGetValue<double>(out _))
+            return JsonNumberEqual(a.ToJsonString(), b.ToJsonString());
         if (a.TryGetValue<string>(out var sa) && b.TryGetValue<string>(out var sb))
             return sa == sb;
         if (a.TryGetValue<bool>(out var ba) && b.TryGetValue<bool>(out var bb))
             return ba == bb;
         return a.ToJsonString() == b.ToJsonString();
+    }
+
+    private static bool JsonNumberEqual(string a, string b)
+    {
+        var (sigA, expA) = NormalizeJsonNumber(a);
+        var (sigB, expB) = NormalizeJsonNumber(b);
+        return sigA == sigB && expA == expB;
+    }
+
+    private static (BigInteger Significand, BigInteger Exponent) NormalizeJsonNumber(string raw)
+    {
+        raw = raw.Trim();
+        int i = 0;
+        bool negative = false;
+        if (i < raw.Length && raw[i] == '-')
+        {
+            negative = true;
+            i++;
+        }
+
+        int intStart = i;
+        while (i < raw.Length && char.IsAsciiDigit(raw[i])) i++;
+        var intPart = raw.AsSpan(intStart, i - intStart);
+
+        int fracDigits = 0;
+        ReadOnlySpan<char> fracPart = default;
+        if (i < raw.Length && raw[i] == '.')
+        {
+            i++;
+            int fracStart = i;
+            while (i < raw.Length && char.IsAsciiDigit(raw[i])) i++;
+            fracPart = raw.AsSpan(fracStart, i - fracStart);
+            fracDigits = fracPart.Length;
+        }
+
+        BigInteger explicitExp = 0;
+        if (i < raw.Length && (raw[i] == 'e' || raw[i] == 'E'))
+        {
+            i++;
+            explicitExp = BigInteger.Parse(raw.AsSpan(i), NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture);
+        }
+
+        var allDigits = string.Concat(intPart.ToString(), fracPart.ToString());
+        var sig = BigInteger.Parse(allDigits, CultureInfo.InvariantCulture);
+        if (negative) sig = -sig;
+        var exp = explicitExp - fracDigits;
+
+        while (sig != 0 && sig % 10 == 0)
+        {
+            sig /= 10;
+            exp++;
+        }
+
+        return (sig, exp);
     }
 
     private static bool JsonArrayEqual(JsonArray a, JsonArray b)
