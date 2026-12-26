@@ -45,6 +45,14 @@ public sealed record SchemaCapabilityProfile
     public bool SupportsNullableAnyOf { get; init; } = true;
 
     /// <summary>
+    /// Whether the provider/deployment explicitly supports native strict
+    /// JSON Schema enforcement. Must be declared — the resolver never
+    /// infers strict support from the presence of <c>IJsonOutputFeature</c>
+    /// alone or from a provider name.
+    /// </summary>
+    public bool SupportsNativeStrict { get; init; }
+
+    /// <summary>
     /// A profile that accepts every recognised construct without transformation.
     /// </summary>
     public static SchemaCapabilityProfile Permissive { get; } = new();
