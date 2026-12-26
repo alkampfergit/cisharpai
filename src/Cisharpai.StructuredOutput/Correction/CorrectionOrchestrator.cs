@@ -11,7 +11,7 @@ namespace Cisharpai.StructuredOutput.Correction;
 /// </summary>
 public static class CorrectionOrchestrator
 {
-    public static async Task<StructuredOutputResult<T>> ExecuteAsync<T>(
+    public static Task<StructuredOutputResult<T>> ExecuteAsync<T>(
         ChatCompletionRequest request,
         StructuredOutputOptions options,
         Func<ChatCompletionRequest, StructuredOutputOptions, CancellationToken, Task<StructuredOutputResult<T>>> executeSingleAttempt,
@@ -27,11 +27,20 @@ public static class CorrectionOrchestrator
                 options.MaxCorrectionAttempts,
                 "MaxCorrectionAttempts must not be negative.");
 
-        var maxCalls = 1 + options.MaxCorrectionAttempts;
+        return ExecuteCoreAsync(request, options, executeSingleAttempt, ct);
+    }
+
+    private static async Task<StructuredOutputResult<T>> ExecuteCoreAsync<T>(
+        ChatCompletionRequest request,
+        StructuredOutputOptions options,
+        Func<ChatCompletionRequest, StructuredOutputOptions, CancellationToken, Task<StructuredOutputResult<T>>> executeSingleAttempt,
+        CancellationToken ct)
+    {
+        var remainingCorrections = options.MaxCorrectionAttempts;
         var allAttempts = new List<StructuredOutputAttempt>();
         var currentRequest = request;
 
-        for (var callIndex = 0; callIndex < maxCalls; callIndex++)
+        while (true)
         {
             ct.ThrowIfCancellationRequested();
 
@@ -59,7 +68,7 @@ public static class CorrectionOrchestrator
                     refusal: result.Refusal);
             }
 
-            if (!ErrorPrecedence.IsCorrectable(result.Outcome) || callIndex == maxCalls - 1)
+            if (!ErrorPrecedence.IsCorrectable(result.Outcome) || remainingCorrections <= 0)
             {
                 return StructuredOutputResult<T>.Failed(
                     result.Outcome,
@@ -68,10 +77,9 @@ public static class CorrectionOrchestrator
                     errorMessage: result.ErrorMessage);
             }
 
+            remainingCorrections--;
             currentRequest = BuildCorrectionRequest(request, allAttempts);
         }
-
-        throw new InvalidOperationException("Correction loop exceeded expected bounds.");
     }
 
     private static ChatCompletionRequest BuildCorrectionRequest(

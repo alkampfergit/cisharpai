@@ -379,7 +379,7 @@ public sealed class CorrectionOrchestratorTests
         Assert.That(correctionRequest, Is.Not.Null);
 
         var msgs = correctionRequest!.Messages;
-        Assert.That(msgs.Count, Is.EqualTo(4));
+        Assert.That(msgs, Has.Count.EqualTo(4));
 
         Assert.That(msgs[0].Role, Is.EqualTo(LlmRole.System));
         Assert.That(msgs[1].Role, Is.EqualTo(LlmRole.User));
@@ -412,6 +412,27 @@ public sealed class CorrectionOrchestratorTests
         Assert.That(correctionRequest, Is.Not.Null);
         var feedbackMsg = correctionRequest!.Messages[^1];
         Assert.That(feedbackMsg.Content, Does.Contain("not valid JSON"));
+    }
+
+    // ── int.MaxValue Budget ──────────────────────────────────────────────
+
+    [Test]
+    public async Task MaxValueBudget_FirstCallSuccess_ExecutesOnce()
+    {
+        var callCount = 0;
+        var sub = new SingleAttemptSubstitute()
+            .ReturnsSuccess("{\"Amount\":99}");
+
+        var options = new StructuredOutputOptions { MaxCorrectionAttempts = int.MaxValue };
+
+        var result = await CorrectionOrchestrator.ExecuteAsync<TestOrder>(
+            DefaultRequest, options,
+            WrapSubstitute<TestOrder>(sub, onCall: (n, _) => callCount = n));
+
+        Assert.That(result.IsSuccess, Is.True);
+        Assert.That(result.Value!.Amount, Is.EqualTo(99));
+        Assert.That(result.Attempts, Has.Count.EqualTo(1));
+        Assert.That(callCount, Is.EqualTo(1));
     }
 
     // ── Primitive Remains Independently Callable ───────────────────────
