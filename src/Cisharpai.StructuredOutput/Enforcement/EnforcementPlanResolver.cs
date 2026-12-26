@@ -1,3 +1,4 @@
+using System.Collections.Frozen;
 using Cisharpai.Features.Chat;
 using Cisharpai.StructuredOutput.Adaptation;
 using Cisharpai.StructuredOutput.Contracts;
@@ -13,7 +14,7 @@ public sealed class EnforcementPlanResolver : IEnforcementPlanResolver
 {
     private readonly SchemaCapabilityProfile _profile;
     private readonly bool _hasJsonOutputFeature;
-    private readonly IReadOnlySet<SchemaEnforcement>? _permittedAutoPaths;
+    private readonly FrozenSet<SchemaEnforcement>? _permittedAutoPaths;
 
     public EnforcementPlanResolver(
         SchemaCapabilityProfile profile,
@@ -22,7 +23,7 @@ public sealed class EnforcementPlanResolver : IEnforcementPlanResolver
     {
         _profile = profile ?? throw new ArgumentNullException(nameof(profile));
         _hasJsonOutputFeature = jsonOutputFeature is not null;
-        _permittedAutoPaths = permittedAutoPaths;
+        _permittedAutoPaths = permittedAutoPaths?.ToFrozenSet();
     }
 
     public EnforcementPlan Resolve(

@@ -637,4 +637,203 @@ public class EnforcementPlanResolverTests
     }
 
     #endregion
+
+    #region Concrete adapter + resolver integration (nested minimum in anyOf)
+
+    private static readonly JsonNode SchemaWithMinimumInAnyOf = JsonNode.Parse("""
+        {
+            "type": "object",
+            "properties": {
+                "value": {
+                    "anyOf": [
+                        { "type": "integer", "minimum": 0 },
+                        { "type": "string" }
+                    ]
+                }
+            },
+            "required": ["value"]
+        }
+        """)!;
+
+    private static readonly EnforcementPlan PreAdaptPlan = new()
+    {
+        RequestedMode = SchemaEnforcement.Auto,
+        EffectiveMode = SchemaEnforcement.Auto
+    };
+
+    [Test]
+    public void ConcreteAdapterResolver_NestedMinimumInDisabledAnyOf_JsonMode_Rejects()
+    {
+        var profile = new SchemaCapabilityProfile { SupportsAnyOf = false };
+        var adapter = new SchemaAdapter(profile);
+        var adaptationResult = adapter.Adapt(
+            JsonNode.Parse(SchemaWithMinimumInAnyOf.ToJsonString())!, PreAdaptPlan);
+
+        var resolver = new EnforcementPlanResolver(profile, CreateJsonFeature());
+        var plan = resolver.Resolve(SchemaEnforcement.JsonMode, adaptationResult);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(plan.IsSupported, Is.False,
+                "minimum is an unsupported pipeline keyword — JsonMode must reject");
+            Assert.That(plan.RejectionReason, Does.Contain("unsupported pipeline keywords"));
+        });
+    }
+
+    [Test]
+    public void ConcreteAdapterResolver_NestedMinimumInDisabledAnyOf_Prompt_Rejects()
+    {
+        var profile = new SchemaCapabilityProfile { SupportsAnyOf = false };
+        var adapter = new SchemaAdapter(profile);
+        var adaptationResult = adapter.Adapt(
+            JsonNode.Parse(SchemaWithMinimumInAnyOf.ToJsonString())!, PreAdaptPlan);
+
+        var resolver = new EnforcementPlanResolver(profile, jsonOutputFeature: null);
+        var plan = resolver.Resolve(SchemaEnforcement.Prompt, adaptationResult);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(plan.IsSupported, Is.False,
+                "minimum is an unsupported pipeline keyword — Prompt must reject");
+            Assert.That(plan.RejectionReason, Does.Contain("unsupported pipeline keywords"));
+        });
+    }
+
+    [Test]
+    public void ConcreteAdapterResolver_NestedMinimumInDisabledAnyOf_Auto_Rejects()
+    {
+        var profile = new SchemaCapabilityProfile { SupportsAnyOf = false };
+        var adapter = new SchemaAdapter(profile);
+        var adaptationResult = adapter.Adapt(
+            JsonNode.Parse(SchemaWithMinimumInAnyOf.ToJsonString())!, PreAdaptPlan);
+
+        var resolver = new EnforcementPlanResolver(profile, CreateJsonFeature());
+        var plan = resolver.Resolve(SchemaEnforcement.Auto, adaptationResult);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(plan.IsSupported, Is.False,
+                "minimum blocks all paths — Auto must reject even with JsonMode available");
+            Assert.That(plan.RejectionReason, Does.Contain("No permitted enforcement path"));
+        });
+    }
+
+    [Test]
+    public void ConcreteAdapterResolver_ProviderOnlyAnyOfWithoutPipelineKeyword_Auto_FallsToJsonMode()
+    {
+        var schemaWithoutPipelineKeyword = JsonNode.Parse("""
+            {
+                "type": "object",
+                "properties": {
+                    "value": {
+                        "anyOf": [
+                            { "type": "integer" },
+                            { "type": "string" }
+                        ]
+                    }
+                },
+                "required": ["value"]
+            }
+            """)!;
+
+        var profile = new SchemaCapabilityProfile { SupportsAnyOf = false };
+        var adapter = new SchemaAdapter(profile);
+        var adaptationResult = adapter.Adapt(schemaWithoutPipelineKeyword, PreAdaptPlan);
+
+        var resolver = new EnforcementPlanResolver(profile, CreateJsonFeature());
+        var plan = resolver.Resolve(SchemaEnforcement.Auto, adaptationResult);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(plan.IsSupported, Is.True,
+                "anyOf is provider-only — Auto should still fall to JsonMode");
+            Assert.That(plan.EffectiveMode, Is.EqualTo(SchemaEnforcement.JsonMode));
+        });
+    }
+
+    [Test]
+    public void ConcreteAdapterResolver_NullableAnyOfDisabled_NestedMinimum_Auto_Rejects()
+    {
+        var schema = JsonNode.Parse("""
+            {
+                "type": "object",
+                "properties": {
+                    "value": {
+                        "anyOf": [
+                            { "type": "integer", "minimum": 0 },
+                            { "type": "null" }
+                        ]
+                    }
+                },
+                "required": ["value"]
+            }
+            """)!;
+
+        var profile = new SchemaCapabilityProfile
+        {
+            SupportsAnyOf = true,
+            SupportsNullableAnyOf = false
+        };
+        var adapter = new SchemaAdapter(profile);
+        var adaptationResult = adapter.Adapt(schema, PreAdaptPlan);
+
+        var resolver = new EnforcementPlanResolver(profile, CreateJsonFeature());
+        var plan = resolver.Resolve(SchemaEnforcement.Auto, adaptationResult);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(plan.IsSupported, Is.False,
+                "minimum blocks all paths even when only nullable anyOf is the provider-only issue");
+            Assert.That(plan.RejectionReason, Does.Contain("No permitted enforcement path"));
+        });
+    }
+
+    #endregion
+
+    #region PermittedAutoPaths snapshot
+
+    [Test]
+    public void PermittedAutoPaths_SnapshotAtConstruction_MutationDoesNotAffectResolver()
+    {
+        var profile = new SchemaCapabilityProfile { SupportsNativeStrict = true };
+        var mutableSet = new HashSet<SchemaEnforcement>
+        {
+            SchemaEnforcement.Strict,
+            SchemaEnforcement.JsonMode,
+            SchemaEnforcement.Prompt
+        };
+        var resolver = new EnforcementPlanResolver(profile, CreateJsonFeature(), mutableSet);
+
+        mutableSet.Clear();
+
+        var plan = resolver.Resolve(SchemaEnforcement.Auto, CompatibleAdaptation);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(plan.IsSupported, Is.True,
+                "Clearing the source set after construction must not affect the resolver");
+            Assert.That(plan.EffectiveMode, Is.EqualTo(SchemaEnforcement.Strict));
+        });
+    }
+
+    [Test]
+    public void PermittedAutoPaths_SnapshotAtConstruction_AdditionDoesNotAffectResolver()
+    {
+        var profile = new SchemaCapabilityProfile { SupportsNativeStrict = true };
+        var mutableSet = new HashSet<SchemaEnforcement> { SchemaEnforcement.Prompt };
+        var resolver = new EnforcementPlanResolver(profile, CreateJsonFeature(), mutableSet);
+
+        mutableSet.Add(SchemaEnforcement.Strict);
+
+        var plan = resolver.Resolve(SchemaEnforcement.Auto, CompatibleAdaptation);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(plan.IsSupported, Is.True);
+            Assert.That(plan.EffectiveMode, Is.EqualTo(SchemaEnforcement.Prompt),
+                "Adding Strict to the source set after construction must not let Auto select Strict");
+        });
+    }
+
+    #endregion
 }

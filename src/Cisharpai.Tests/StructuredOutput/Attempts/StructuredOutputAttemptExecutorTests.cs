@@ -2749,6 +2749,188 @@ public class StructuredOutputAttemptExecutorTests
             Arg.Any<ChatCompletionRequest>(), Arg.Any<CancellationToken>());
     }
 
+    [Test]
+    public async Task Generic_ExtraParameters_WithResponseFormat_PromptMode_Succeeds()
+    {
+        const string json = """{"Name":"Alice"}""";
+        ConfigureClientResponse(json);
+        var promptPlan = SupportedPlan with
+        {
+            RequestedMode = SchemaEnforcement.Prompt,
+            EffectiveMode = SchemaEnforcement.Prompt,
+            ProviderEnforcesSchema = false
+        };
+        _planResolver.Resolve(Arg.Any<SchemaEnforcement>(), Arg.Any<SchemaAdaptationResult>())
+            .Returns(promptPlan);
+        var extras = JsonDocument.Parse("""{"response_format":{"type":"json_object"},"temperature":0.5}""")
+            .RootElement;
+        var request = new ChatCompletionRequest(
+            Messages: [new LlmMessage(LlmRole.User, "Test")],
+            ExtraParameters: extras);
+
+        var result = await _executor.ExecuteAsync<TestDto>(
+            request, new StructuredOutputOptions());
+
+        Assert.That(result.IsSuccess, Is.True,
+            "Prompt mode should preserve caller extras including response_format");
+    }
+
+    [Test]
+    public async Task Generic_ExtraParameters_WithTextFormat_PromptMode_Succeeds()
+    {
+        const string json = """{"Name":"Alice"}""";
+        ConfigureClientResponse(json);
+        var promptPlan = SupportedPlan with
+        {
+            RequestedMode = SchemaEnforcement.Prompt,
+            EffectiveMode = SchemaEnforcement.Prompt,
+            ProviderEnforcesSchema = false
+        };
+        _planResolver.Resolve(Arg.Any<SchemaEnforcement>(), Arg.Any<SchemaAdaptationResult>())
+            .Returns(promptPlan);
+        var extras = JsonDocument.Parse("""{"text":{"format":"json"},"temperature":0.5}""")
+            .RootElement;
+        var request = new ChatCompletionRequest(
+            Messages: [new LlmMessage(LlmRole.User, "Test")],
+            ExtraParameters: extras);
+
+        var result = await _executor.ExecuteAsync<TestDto>(
+            request, new StructuredOutputOptions());
+
+        Assert.That(result.IsSuccess, Is.True,
+            "Prompt mode should preserve caller extras including text.format");
+    }
+
+    [Test]
+    public async Task Generic_ExtraParameters_WithOutputConfigFormat_PromptMode_Succeeds()
+    {
+        const string json = """{"Name":"Alice"}""";
+        ConfigureClientResponse(json);
+        var promptPlan = SupportedPlan with
+        {
+            RequestedMode = SchemaEnforcement.Prompt,
+            EffectiveMode = SchemaEnforcement.Prompt,
+            ProviderEnforcesSchema = false
+        };
+        _planResolver.Resolve(Arg.Any<SchemaEnforcement>(), Arg.Any<SchemaAdaptationResult>())
+            .Returns(promptPlan);
+        var extras = JsonDocument.Parse("""{"output_config":{"format":"json"},"temperature":0.5}""")
+            .RootElement;
+        var request = new ChatCompletionRequest(
+            Messages: [new LlmMessage(LlmRole.User, "Test")],
+            ExtraParameters: extras);
+
+        var result = await _executor.ExecuteAsync<TestDto>(
+            request, new StructuredOutputOptions());
+
+        Assert.That(result.IsSuccess, Is.True,
+            "Prompt mode should preserve caller extras including output_config.format");
+    }
+
+    [TestCase("null")]
+    [TestCase("[]")]
+    [TestCase("\"plain\"")]
+    [TestCase("42")]
+    [TestCase("true")]
+    public async Task Generic_ExtraParameters_WithTextNonObject_PromptMode_Succeeds(string replacement)
+    {
+        const string json = """{"Name":"Alice"}""";
+        ConfigureClientResponse(json);
+        var promptPlan = SupportedPlan with
+        {
+            RequestedMode = SchemaEnforcement.Prompt,
+            EffectiveMode = SchemaEnforcement.Prompt,
+            ProviderEnforcesSchema = false
+        };
+        _planResolver.Resolve(Arg.Any<SchemaEnforcement>(), Arg.Any<SchemaAdaptationResult>())
+            .Returns(promptPlan);
+        var extras = JsonDocument.Parse($$$"""{"text":{{{replacement}}},"temperature":0.5}""")
+            .RootElement;
+        var request = new ChatCompletionRequest(
+            Messages: [new LlmMessage(LlmRole.User, "Test")],
+            ExtraParameters: extras);
+
+        var result = await _executor.ExecuteAsync<TestDto>(
+            request, new StructuredOutputOptions());
+
+        Assert.That(result.IsSuccess, Is.True,
+            "Prompt mode should preserve caller extras even with non-object text");
+    }
+
+    [Test]
+    public async Task Generic_ExtraParameters_WithResponseFormat_AutoSelectingPrompt_Succeeds()
+    {
+        const string json = """{"Name":"Alice"}""";
+        ConfigureClientResponse(json);
+        var autoPromptPlan = SupportedPlan with
+        {
+            RequestedMode = SchemaEnforcement.Auto,
+            EffectiveMode = SchemaEnforcement.Prompt,
+            ProviderEnforcesSchema = false
+        };
+        _planResolver.Resolve(Arg.Any<SchemaEnforcement>(), Arg.Any<SchemaAdaptationResult>())
+            .Returns(autoPromptPlan);
+        var extras = JsonDocument.Parse("""{"response_format":{"type":"text"},"temperature":0.5}""")
+            .RootElement;
+        var request = new ChatCompletionRequest(
+            Messages: [new LlmMessage(LlmRole.User, "Test")],
+            ExtraParameters: extras);
+
+        var result = await _executor.ExecuteAsync<TestDto>(
+            request, new StructuredOutputOptions());
+
+        Assert.That(result.IsSuccess, Is.True,
+            "Auto selecting Prompt should preserve caller extras including response_format");
+    }
+
+    [Test]
+    public async Task Generic_ExtraParameters_WithResponseFormat_StrictMode_StillRejects()
+    {
+        ConfigureClientResponse("""{"Name":"Alice"}""");
+        var extras = JsonDocument.Parse("""{"response_format":{"type":"json_object"}}""")
+            .RootElement;
+        var request = new ChatCompletionRequest(
+            Messages: [new LlmMessage(LlmRole.User, "Test")],
+            ExtraParameters: extras);
+
+        var result = await _executor.ExecuteAsync<TestDto>(
+            request, new StructuredOutputOptions());
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.IsSuccess, Is.False);
+            Assert.That(result.ErrorMessage, Does.Contain("response_format"));
+        });
+    }
+
+    [Test]
+    public async Task Generic_ExtraParameters_WithResponseFormat_JsonMode_StillRejects()
+    {
+        ConfigureClientResponse("""{"Name":"Alice"}""");
+        var jsonModePlan = SupportedPlan with
+        {
+            RequestedMode = SchemaEnforcement.JsonMode,
+            EffectiveMode = SchemaEnforcement.JsonMode,
+            ProviderEnforcesSchema = false
+        };
+        _planResolver.Resolve(Arg.Any<SchemaEnforcement>(), Arg.Any<SchemaAdaptationResult>())
+            .Returns(jsonModePlan);
+        var extras = JsonDocument.Parse("""{"response_format":{"type":"json_object"}}""")
+            .RootElement;
+        var request = new ChatCompletionRequest(
+            Messages: [new LlmMessage(LlmRole.User, "Test")],
+            ExtraParameters: extras);
+
+        var result = await _executor.ExecuteAsync<TestDto>(
+            request, new StructuredOutputOptions());
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.IsSuccess, Is.False);
+            Assert.That(result.ErrorMessage, Does.Contain("response_format"));
+        });
+    }
+
     #endregion
 
     #region Helpers

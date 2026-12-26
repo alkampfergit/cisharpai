@@ -214,6 +214,9 @@ public sealed class StructuredOutputAttemptExecutor
     private static string? ValidateExtraParametersConflict(
         ChatCompletionRequest request, EnforcementPlan plan)
     {
+        if (plan.EffectiveMode == SchemaEnforcement.Prompt)
+            return null;
+
         if (request.ExtraParameters is not { ValueKind: JsonValueKind.Object } extras)
             return null;
 
