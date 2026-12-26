@@ -1,0 +1,51 @@
+namespace Cisharpai.StructuredOutput.Adaptation;
+
+/// <summary>
+/// Declares the JSON Schema constructs a provider or model profile supports.
+/// Immutable — instantiate a separate adapter for each profile.
+/// </summary>
+public sealed record SchemaCapabilityProfile
+{
+    /// <summary>
+    /// When true, every object node must have <c>"additionalProperties": false</c>.
+    /// OpenAI Strict mode requires this.
+    /// </summary>
+    public bool RequiresAdditionalPropertiesFalse { get; init; }
+
+    /// <summary>
+    /// When true, every property defined on an object must appear in its
+    /// <c>"required"</c> array. OpenAI Strict mode requires this.
+    /// </summary>
+    public bool RequiresAllPropertiesRequired { get; init; }
+
+    /// <summary>
+    /// Whether the provider supports the <c>anyOf</c> keyword.
+    /// When false, any <c>anyOf</c> usage is reported as incompatible.
+    /// </summary>
+    public bool SupportsAnyOf { get; init; } = true;
+
+    /// <summary>
+    /// Whether the provider supports <c>$ref</c> (local references).
+    /// When false, the adapter reports <c>$ref</c> as incompatible.
+    /// </summary>
+    public bool SupportsRef { get; init; } = true;
+
+    /// <summary>
+    /// Whether the provider supports the <c>const</c> keyword.
+    /// When false, the adapter rewrites <c>const</c> to a single-value
+    /// <c>enum</c> (an equivalent transformation).
+    /// </summary>
+    public bool SupportsConst { get; init; } = true;
+
+    /// <summary>
+    /// Whether the provider supports nullable <c>anyOf</c> patterns
+    /// (e.g. <c>"anyOf": [{"type":"string"},{"type":"null"}]</c>).
+    /// When false the adapter reports it as incompatible.
+    /// </summary>
+    public bool SupportsNullableAnyOf { get; init; } = true;
+
+    /// <summary>
+    /// A profile that accepts every recognised construct without transformation.
+    /// </summary>
+    public static SchemaCapabilityProfile Permissive { get; } = new();
+}
