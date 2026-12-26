@@ -435,6 +435,52 @@ public sealed class CorrectionOrchestratorTests
         Assert.That(callCount, Is.EqualTo(1));
     }
 
+    // ── Unsupported Mode / Schema at Zero Budget ───────────────────────
+
+    [Test]
+    public async Task ZeroBudget_PreflightRejection_PreservesDiagnosticsWithNoCalls()
+    {
+        var diagnostics = new List<ValidationDiagnostic>
+        {
+            new("$.mode", "Requested enforcement mode is not supported by the provider"),
+            new("$.schema", "Schema contains unsupported keywords: oneOf")
+        };
+
+        var callCount = 0;
+
+        Func<ChatCompletionRequest, StructuredOutputOptions, CancellationToken,
+            Task<StructuredOutputResult<TestOrder>>> executor = (_, _, _) =>
+        {
+            callCount++;
+            return Task.FromResult(
+                StructuredOutputResult<TestOrder>.Failed(
+                    AttemptOutcome.ProviderFailure,
+                    SchemaEnforcement.Strict,
+                    attempts: Array.Empty<StructuredOutputAttempt>(),
+                    diagnostics: diagnostics,
+                    errorMessage: "Preflight rejected: unsupported mode"));
+        };
+
+        var options = new StructuredOutputOptions { MaxCorrectionAttempts = 0 };
+
+        var result = await CorrectionOrchestrator.ExecuteAsync<TestOrder>(
+            DefaultRequest, options, executor);
+
+        Assert.That(result.IsSuccess, Is.False);
+        Assert.That(result.Outcome, Is.EqualTo(AttemptOutcome.ProviderFailure));
+        Assert.That(result.ErrorMessage, Is.EqualTo("Preflight rejected: unsupported mode"));
+        Assert.That(result.Attempts, Is.Empty);
+        Assert.That(callCount, Is.EqualTo(1));
+
+        Assert.That(result.Diagnostics, Has.Count.EqualTo(2));
+        Assert.That(result.Diagnostics[0].InstancePath, Is.EqualTo("$.mode"));
+        Assert.That(result.Diagnostics[0].Message,
+            Does.Contain("not supported by the provider"));
+        Assert.That(result.Diagnostics[1].InstancePath, Is.EqualTo("$.schema"));
+        Assert.That(result.Diagnostics[1].Message,
+            Does.Contain("unsupported keywords"));
+    }
+
     // ── Primitive Remains Independently Callable ───────────────────────
 
     [Test]

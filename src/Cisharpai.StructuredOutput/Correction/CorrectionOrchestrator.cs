@@ -64,6 +64,7 @@ public static class CorrectionOrchestrator
                     result.Outcome,
                     result.EffectiveMode,
                     allAttempts,
+                    diagnostics: result.Diagnostics,
                     errorMessage: result.ErrorMessage,
                     refusal: result.Refusal);
             }
@@ -74,6 +75,7 @@ public static class CorrectionOrchestrator
                     result.Outcome,
                     result.EffectiveMode,
                     allAttempts,
+                    diagnostics: result.Diagnostics,
                     errorMessage: result.ErrorMessage);
             }
 
