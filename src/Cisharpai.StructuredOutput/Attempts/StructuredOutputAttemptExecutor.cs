@@ -358,11 +358,13 @@ public sealed class StructuredOutputAttemptExecutor
         }
         catch (Exception ex) when (ex is JsonException or NotSupportedException)
         {
+            var isConfig = ex is NotSupportedException;
             var diagnostics = new List<ValidationDiagnostic>
             {
                 new("$", ex.Message)
             }.AsReadOnly();
-            var attempt = BuildAttempt(AttemptOutcome.BindingFailure, plan, response, rawJson, diagnostics);
+            var attempt = BuildAttempt(AttemptOutcome.BindingFailure, plan, response, rawJson, diagnostics)
+                with { IsConfigurationError = isConfig };
             return StructuredOutputResult<T>.Failed(
                 AttemptOutcome.BindingFailure,
                 plan.EffectiveMode,
@@ -387,11 +389,13 @@ public sealed class StructuredOutputAttemptExecutor
         }
         catch (Exception ex) when (ex is JsonException or NotSupportedException)
         {
+            var isConfig = ex is NotSupportedException;
             var diagnostics = new List<ValidationDiagnostic>
             {
                 new("$", ex.Message)
             }.AsReadOnly();
-            var attempt = BuildAttempt(AttemptOutcome.BindingFailure, plan, response, rawJson, diagnostics);
+            var attempt = BuildAttempt(AttemptOutcome.BindingFailure, plan, response, rawJson, diagnostics)
+                with { IsConfigurationError = isConfig };
             return StructuredOutputResult<object>.Failed(
                 AttemptOutcome.BindingFailure,
                 plan.EffectiveMode,

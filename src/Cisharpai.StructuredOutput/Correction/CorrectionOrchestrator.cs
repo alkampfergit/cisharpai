@@ -69,7 +69,10 @@ public static class CorrectionOrchestrator
                     refusal: result.Refusal);
             }
 
-            if (!ErrorPrecedence.IsCorrectable(result.Outcome) || remainingCorrections <= 0)
+            var isConfigError = result.Attempts.Count > 0
+                && result.Attempts[^1].IsConfigurationError;
+
+            if (!ErrorPrecedence.IsCorrectable(result.Outcome) || isConfigError || remainingCorrections <= 0)
             {
                 return StructuredOutputResult<T>.Failed(
                     result.Outcome,
@@ -95,7 +98,7 @@ public static class CorrectionOrchestrator
             if (attempt.Outcome == AttemptOutcome.Success)
                 continue;
 
-            if (attempt.RawJson is not null)
+            if (!string.IsNullOrWhiteSpace(attempt.RawJson))
                 messages.Add(new LlmMessage(LlmRole.Assistant, attempt.RawJson));
 
             messages.Add(new LlmMessage(LlmRole.User, FormatFeedback(attempt)));

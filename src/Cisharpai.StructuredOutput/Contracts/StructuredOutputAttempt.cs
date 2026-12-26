@@ -42,6 +42,13 @@ public sealed record StructuredOutputAttempt
     private readonly IReadOnlyList<ValidationDiagnostic> _diagnostics = [];
 
     /// <summary>
+    /// True when the binding failure is caused by the target type itself
+    /// (abstract, interface, unsupported construct) rather than by the
+    /// model's output. Configuration errors are not correctable.
+    /// </summary>
+    public bool IsConfigurationError { get; init; }
+
+    /// <summary>
     /// The original chat-completion response from the provider, preserved
     /// for diagnostics, usage accounting and raw payload inspection.
     /// Null only when the attempt was blocked at preflight.

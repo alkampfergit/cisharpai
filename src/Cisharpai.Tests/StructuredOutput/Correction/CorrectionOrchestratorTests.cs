@@ -481,6 +481,165 @@ public sealed class CorrectionOrchestratorTests
             Does.Contain("unsupported keywords"));
     }
 
+    // ── Configuration vs Correctable Binding ─────────────────────────
+
+    [Test]
+    public async Task ConfigurationBindingFailure_StopsAfterOneCall()
+    {
+        var callCount = 0;
+        var sub = new SingleAttemptSubstitute()
+            .ReturnsFailure(AttemptOutcome.BindingFailure,
+                rawJson: "{\"Amount\":42}",
+                diagnostics: [new ValidationDiagnostic("$", "Abstract types cannot be deserialized")],
+                isConfigurationError: true,
+                promptTokens: 10, completionTokens: 20)
+            .ReturnsSuccess("{\"Amount\":1}");
+
+        var options = new StructuredOutputOptions { MaxCorrectionAttempts = 3 };
+
+        var result = await CorrectionOrchestrator.ExecuteAsync<TestOrder>(
+            DefaultRequest, options,
+            WrapSubstitute<TestOrder>(sub, onCall: (n, _) => callCount = n));
+
+        Assert.That(result.IsSuccess, Is.False);
+        Assert.That(result.Outcome, Is.EqualTo(AttemptOutcome.BindingFailure));
+        Assert.That(result.Attempts, Has.Count.EqualTo(1));
+        Assert.That(result.Attempts[0].IsConfigurationError, Is.True);
+        Assert.That(result.Diagnostics, Has.Count.EqualTo(1));
+        Assert.That(result.PromptTokens, Is.EqualTo(10));
+        Assert.That(result.CompletionTokens, Is.EqualTo(20));
+        Assert.That(callCount, Is.EqualTo(1));
+        Assert.That(sub.Remaining, Is.EqualTo(1));
+    }
+
+    [Test]
+    public async Task CorrectableBindingFailure_RetriesUntilSuccess()
+    {
+        var callCount = 0;
+        var sub = new SingleAttemptSubstitute()
+            .ReturnsFailure(AttemptOutcome.BindingFailure,
+                rawJson: "{\"Amount\":null}",
+                diagnostics: [new ValidationDiagnostic("$.Amount", "Cannot deserialize null to int")],
+                promptTokens: 10, completionTokens: 20)
+            .ReturnsFailure(AttemptOutcome.BindingFailure,
+                rawJson: "{\"Amount\":\"text\"}",
+                diagnostics: [new ValidationDiagnostic("$.Amount", "Cannot convert string to int")],
+                promptTokens: 12, completionTokens: 22)
+            .ReturnsSuccess("{\"Amount\":42}",
+                promptTokens: 14, completionTokens: 24);
+
+        var options = new StructuredOutputOptions { MaxCorrectionAttempts = 2 };
+
+        var result = await CorrectionOrchestrator.ExecuteAsync<TestOrder>(
+            DefaultRequest, options,
+            WrapSubstitute<TestOrder>(sub, onCall: (n, _) => callCount = n));
+
+        Assert.That(result.IsSuccess, Is.True);
+        Assert.That(result.Value!.Amount, Is.EqualTo(42));
+        Assert.That(result.Attempts, Has.Count.EqualTo(3));
+        Assert.That(result.Attempts[0].Outcome, Is.EqualTo(AttemptOutcome.BindingFailure));
+        Assert.That(result.Attempts[0].IsConfigurationError, Is.False);
+        Assert.That(result.Attempts[1].Outcome, Is.EqualTo(AttemptOutcome.BindingFailure));
+        Assert.That(result.Attempts[1].IsConfigurationError, Is.False);
+        Assert.That(result.Attempts[2].Outcome, Is.EqualTo(AttemptOutcome.Success));
+        Assert.That(callCount, Is.EqualTo(3));
+        Assert.That(result.PromptTokens, Is.EqualTo(36));
+        Assert.That(result.CompletionTokens, Is.EqualTo(66));
+        Assert.That(sub.Remaining, Is.EqualTo(0));
+    }
+
+    // ── Blank Assistant Messages ──────────────────────────────────────
+
+    [Test]
+    public async Task BlankResponse_ThenValid_SkipsAssistantMessageRetainsFeedback()
+    {
+        ChatCompletionRequest? correctionRequest = null;
+        var callCount = 0;
+
+        var sub = new SingleAttemptSubstitute()
+            .ReturnsFailure(AttemptOutcome.JsonSyntaxError,
+                rawJson: "   ",
+                promptTokens: 10, completionTokens: 5)
+            .ReturnsSuccess("{\"Amount\":7}",
+                promptTokens: 15, completionTokens: 10);
+
+        var options = new StructuredOutputOptions { MaxCorrectionAttempts = 1 };
+
+        var result = await CorrectionOrchestrator.ExecuteAsync<TestOrder>(
+            DefaultRequest, options,
+            WrapSubstitute<TestOrder>(sub, onCall: (n, req) =>
+            {
+                callCount = n;
+                if (n == 2) correctionRequest = req;
+            }));
+
+        Assert.That(result.IsSuccess, Is.True);
+        Assert.That(result.Value!.Amount, Is.EqualTo(7));
+        Assert.That(callCount, Is.EqualTo(2));
+
+        Assert.That(correctionRequest, Is.Not.Null);
+        var msgs = correctionRequest!.Messages;
+        Assert.That(msgs, Has.Count.EqualTo(3));
+        Assert.That(msgs[0].Role, Is.EqualTo(LlmRole.System));
+        Assert.That(msgs[1].Role, Is.EqualTo(LlmRole.User));
+        Assert.That(msgs[2].Role, Is.EqualTo(LlmRole.User));
+        Assert.That(msgs[2].Content, Does.Contain("not valid JSON"));
+    }
+
+    [Test]
+    public async Task EmptyResponse_ThenValid_SkipsAssistantMessage()
+    {
+        ChatCompletionRequest? correctionRequest = null;
+
+        var sub = new SingleAttemptSubstitute()
+            .ReturnsFailure(AttemptOutcome.JsonSyntaxError,
+                rawJson: "",
+                promptTokens: 10, completionTokens: 5)
+            .ReturnsSuccess("{\"Amount\":3}",
+                promptTokens: 15, completionTokens: 10);
+
+        var options = new StructuredOutputOptions { MaxCorrectionAttempts = 1 };
+
+        await CorrectionOrchestrator.ExecuteAsync<TestOrder>(
+            DefaultRequest, options,
+            WrapSubstitute<TestOrder>(sub, onCall: (n, req) =>
+            {
+                if (n == 2) correctionRequest = req;
+            }));
+
+        Assert.That(correctionRequest, Is.Not.Null);
+        var msgs = correctionRequest!.Messages;
+        Assert.That(msgs, Has.Count.EqualTo(3));
+        Assert.That(msgs.Any(m => m.Role == LlmRole.Assistant), Is.False);
+    }
+
+    [Test]
+    public async Task NullRawJson_ThenValid_SkipsAssistantMessage()
+    {
+        ChatCompletionRequest? correctionRequest = null;
+
+        var sub = new SingleAttemptSubstitute()
+            .ReturnsFailure(AttemptOutcome.BindingFailure,
+                rawJson: null,
+                promptTokens: 10, completionTokens: 5)
+            .ReturnsSuccess("{\"Amount\":5}",
+                promptTokens: 15, completionTokens: 10);
+
+        var options = new StructuredOutputOptions { MaxCorrectionAttempts = 1 };
+
+        await CorrectionOrchestrator.ExecuteAsync<TestOrder>(
+            DefaultRequest, options,
+            WrapSubstitute<TestOrder>(sub, onCall: (n, req) =>
+            {
+                if (n == 2) correctionRequest = req;
+            }));
+
+        Assert.That(correctionRequest, Is.Not.Null);
+        var msgs = correctionRequest!.Messages;
+        Assert.That(msgs, Has.Count.EqualTo(3));
+        Assert.That(msgs.Any(m => m.Role == LlmRole.Assistant), Is.False);
+    }
+
     // ── Primitive Remains Independently Callable ───────────────────────
 
     [Test]
