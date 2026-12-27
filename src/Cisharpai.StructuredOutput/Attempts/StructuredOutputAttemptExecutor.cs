@@ -359,7 +359,7 @@ public sealed class StructuredOutputAttemptExecutor
         catch (Exception ex) when (ex is JsonException or NotSupportedException)
         {
             var outcome = ex is NotSupportedException
-                ? AttemptOutcome.ConfigurationFailure
+                ? ClassifyNotSupported(typeof(T), serializerOptions)
                 : AttemptOutcome.BindingFailure;
             var diagnostics = new List<ValidationDiagnostic>
             {
@@ -391,7 +391,7 @@ public sealed class StructuredOutputAttemptExecutor
         catch (Exception ex) when (ex is JsonException or NotSupportedException)
         {
             var outcome = ex is NotSupportedException
-                ? AttemptOutcome.ConfigurationFailure
+                ? ClassifyNotSupported(targetType, serializerOptions)
                 : AttemptOutcome.BindingFailure;
             var diagnostics = new List<ValidationDiagnostic>
             {
@@ -405,6 +405,23 @@ public sealed class StructuredOutputAttemptExecutor
                 diagnostics: diagnostics,
                 errorMessage: ex.Message);
         }
+    }
+
+    private static AttemptOutcome ClassifyNotSupported(
+        Type targetType, JsonSerializerOptions options)
+    {
+        try
+        {
+            var typeInfo = options.GetTypeInfo(targetType);
+            if (typeInfo.PolymorphismOptions is { DerivedTypes.Count: > 0 })
+                return AttemptOutcome.BindingFailure;
+        }
+        catch
+        {
+            // Type info unavailable — genuinely unsupported configuration
+        }
+
+        return AttemptOutcome.ConfigurationFailure;
     }
 
     private static StructuredOutputAttempt BuildAttempt(

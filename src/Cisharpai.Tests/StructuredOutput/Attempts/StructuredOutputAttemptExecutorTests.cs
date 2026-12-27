@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Text.Json.Serialization;
 using Cisharpai.Features.Chat;
 using Cisharpai.Models;
 using Cisharpai.StructuredOutput.Attempts;
@@ -1681,6 +1682,100 @@ public class StructuredOutputAttemptExecutorTests
 
     #endregion
 
+    #region Polymorphic binding — missing discriminator
+
+    [Test]
+    public async Task Generic_PolymorphicAbstract_MissingDiscriminator_ReturnsBindingFailure()
+    {
+        const string json = """{"Amount":42}""";
+        ConfigureClientResponse(json);
+
+        var result = await _executor.ExecuteAsync<PolymorphicTarget>(
+            CreateRequest(), new StructuredOutputOptions());
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.IsSuccess, Is.False);
+            Assert.That(result.Outcome, Is.EqualTo(AttemptOutcome.BindingFailure));
+            Assert.That(result.Attempts, Has.Count.EqualTo(1));
+            Assert.That(result.Attempts[0].Outcome,
+                Is.EqualTo(AttemptOutcome.BindingFailure));
+            Assert.That(result.Attempts[0].SourceResponse, Is.Not.Null);
+            Assert.That(result.Attempts[0].SourceResponse!.IsSuccess, Is.True);
+            Assert.That(result.Diagnostics, Has.Count.GreaterThan(0));
+            Assert.That(result.Diagnostics[0].InstancePath, Is.EqualTo("$"));
+            Assert.That(result.ErrorMessage, Is.Not.Null.And.Not.Empty);
+            Assert.That(result.PromptTokens, Is.EqualTo(10));
+            Assert.That(result.CompletionTokens, Is.EqualTo(20));
+        });
+    }
+
+    [Test]
+    public async Task RuntimeType_PolymorphicAbstract_MissingDiscriminator_ReturnsBindingFailure()
+    {
+        const string json = """{"Amount":42}""";
+        ConfigureClientResponse(json);
+
+        var result = await _executor.ExecuteAsync(
+            CreateRequest(), typeof(PolymorphicTarget),
+            new StructuredOutputOptions());
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.IsSuccess, Is.False);
+            Assert.That(result.Outcome, Is.EqualTo(AttemptOutcome.BindingFailure));
+            Assert.That(result.Attempts, Has.Count.EqualTo(1));
+            Assert.That(result.Attempts[0].Outcome,
+                Is.EqualTo(AttemptOutcome.BindingFailure));
+            Assert.That(result.Attempts[0].SourceResponse, Is.Not.Null);
+            Assert.That(result.Diagnostics, Has.Count.GreaterThan(0));
+            Assert.That(result.ErrorMessage, Is.Not.Null.And.Not.Empty);
+            Assert.That(result.PromptTokens, Is.EqualTo(10));
+            Assert.That(result.CompletionTokens, Is.EqualTo(20));
+        });
+    }
+
+    [Test]
+    public async Task Generic_PolymorphicAbstract_WithDiscriminator_ReturnsSuccess()
+    {
+        const string json = """{"$type":"concrete","Amount":42,"Detail":"widget"}""";
+        ConfigureClientResponse(json);
+
+        var result = await _executor.ExecuteAsync<PolymorphicTarget>(
+            CreateRequest(), new StructuredOutputOptions());
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.IsSuccess, Is.True);
+            Assert.That(result.Outcome, Is.EqualTo(AttemptOutcome.Success));
+            Assert.That(result.Value, Is.InstanceOf<ConcreteOrder>());
+            Assert.That(result.Value!.Amount, Is.EqualTo(42));
+            Assert.That(((ConcreteOrder)result.Value).Detail, Is.EqualTo("widget"));
+        });
+    }
+
+    [Test]
+    public async Task RuntimeType_PolymorphicAbstract_WithDiscriminator_ReturnsSuccess()
+    {
+        const string json = """{"$type":"concrete","Amount":42,"Detail":"widget"}""";
+        ConfigureClientResponse(json);
+
+        var result = await _executor.ExecuteAsync(
+            CreateRequest(), typeof(PolymorphicTarget),
+            new StructuredOutputOptions());
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.IsSuccess, Is.True);
+            Assert.That(result.Outcome, Is.EqualTo(AttemptOutcome.Success));
+            Assert.That(result.Value, Is.InstanceOf<ConcreteOrder>());
+            Assert.That(((ConcreteOrder)result.Value!).Amount, Is.EqualTo(42));
+            Assert.That(((ConcreteOrder)result.Value).Detail, Is.EqualTo("widget"));
+        });
+    }
+
+    #endregion
+
     #region Helpers
 
     private static ChatCompletionRequest CreateRequest() =>
@@ -1726,6 +1821,18 @@ public class StructuredOutputAttemptExecutorTests
     public abstract class AbstractTarget
     {
         public string? Value { get; set; }
+    }
+
+    [JsonPolymorphic(TypeDiscriminatorPropertyName = "$type")]
+    [JsonDerivedType(typeof(ConcreteOrder), "concrete")]
+    public abstract class PolymorphicTarget
+    {
+        public int Amount { get; set; }
+    }
+
+    public sealed class ConcreteOrder : PolymorphicTarget
+    {
+        public string? Detail { get; set; }
     }
 
     #endregion

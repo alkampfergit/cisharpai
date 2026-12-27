@@ -546,6 +546,69 @@ public sealed class CorrectionOrchestratorTests
         Assert.That(sub.Remaining, Is.EqualTo(0));
     }
 
+    // ── Polymorphic Binding — Missing Discriminator Corrected ────────
+
+    [Test]
+    public async Task PolymorphicBindingFailure_GenericBinding_CorrectedOnRetry()
+    {
+        var callCount = 0;
+        var sub = new SingleAttemptSubstitute()
+            .ReturnsFailure(AttemptOutcome.BindingFailure,
+                rawJson: """{"Amount":42}""",
+                diagnostics: [new ValidationDiagnostic("$", "Missing type discriminator for polymorphic type")],
+                promptTokens: 15, completionTokens: 25)
+            .ReturnsSuccess("""{"Amount":42}""",
+                promptTokens: 20, completionTokens: 30);
+
+        var options = new StructuredOutputOptions { MaxCorrectionAttempts = 1 };
+
+        var result = await CorrectionOrchestrator.ExecuteAsync<TestOrder>(
+            DefaultRequest, options,
+            WrapSubstitute<TestOrder>(sub, onCall: (n, _) => callCount = n));
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.IsSuccess, Is.True);
+            Assert.That(result.Value!.Amount, Is.EqualTo(42));
+            Assert.That(result.Attempts, Has.Count.EqualTo(2));
+            Assert.That(result.Attempts[0].Outcome, Is.EqualTo(AttemptOutcome.BindingFailure));
+            Assert.That(result.Attempts[1].Outcome, Is.EqualTo(AttemptOutcome.Success));
+            Assert.That(callCount, Is.EqualTo(2));
+            Assert.That(result.PromptTokens, Is.EqualTo(35));
+            Assert.That(result.CompletionTokens, Is.EqualTo(55));
+        });
+    }
+
+    [Test]
+    public async Task ConfigurationFailure_UnsupportedContract_ExactlyOneCall()
+    {
+        var callCount = 0;
+        var sub = new SingleAttemptSubstitute()
+            .ReturnsFailure(AttemptOutcome.ConfigurationFailure,
+                rawJson: """{"Value":"test"}""",
+                diagnostics: [new ValidationDiagnostic("$", "Abstract types without polymorphic metadata cannot be deserialized")],
+                promptTokens: 10, completionTokens: 20)
+            .ReturnsSuccess("""{"Amount":1}""");
+
+        var options = new StructuredOutputOptions { MaxCorrectionAttempts = 3 };
+
+        var result = await CorrectionOrchestrator.ExecuteAsync<TestOrder>(
+            DefaultRequest, options,
+            WrapSubstitute<TestOrder>(sub, onCall: (n, _) => callCount = n));
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.IsSuccess, Is.False);
+            Assert.That(result.Outcome, Is.EqualTo(AttemptOutcome.ConfigurationFailure));
+            Assert.That(result.Attempts, Has.Count.EqualTo(1));
+            Assert.That(callCount, Is.EqualTo(1));
+            Assert.That(result.Diagnostics, Has.Count.EqualTo(1));
+            Assert.That(result.PromptTokens, Is.EqualTo(10));
+            Assert.That(result.CompletionTokens, Is.EqualTo(20));
+            Assert.That(sub.Remaining, Is.EqualTo(1));
+        });
+    }
+
     // ── Blank Assistant Messages ──────────────────────────────────────
 
     [Test]
