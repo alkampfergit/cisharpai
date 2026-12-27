@@ -69,10 +69,7 @@ public static class CorrectionOrchestrator
                     refusal: result.Refusal);
             }
 
-            var isConfigError = result.Attempts.Count > 0
-                && result.Attempts[^1].IsConfigurationError;
-
-            if (!ErrorPrecedence.IsCorrectable(result.Outcome) || isConfigError || remainingCorrections <= 0)
+            if (!ErrorPrecedence.IsCorrectable(result.Outcome) || remainingCorrections <= 0)
             {
                 return StructuredOutputResult<T>.Failed(
                     result.Outcome,

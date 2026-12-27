@@ -1607,7 +1607,7 @@ public class StructuredOutputAttemptExecutorTests
     #region NotSupportedException binding failure
 
     [Test]
-    public async Task Generic_NotSupportedException_ReturnsBindingFailure_WithDiagnostics()
+    public async Task Generic_NotSupportedException_ReturnsConfigurationFailure_WithDiagnostics()
     {
         const string json = """{"Value":"test"}""";
         ConfigureClientResponse(json);
@@ -1618,10 +1618,10 @@ public class StructuredOutputAttemptExecutorTests
         Assert.Multiple(() =>
         {
             Assert.That(result.IsSuccess, Is.False);
-            Assert.That(result.Outcome, Is.EqualTo(AttemptOutcome.BindingFailure));
+            Assert.That(result.Outcome, Is.EqualTo(AttemptOutcome.ConfigurationFailure));
             Assert.That(result.Attempts, Has.Count.EqualTo(1));
             Assert.That(result.Attempts[0].Outcome,
-                Is.EqualTo(AttemptOutcome.BindingFailure));
+                Is.EqualTo(AttemptOutcome.ConfigurationFailure));
             Assert.That(result.Attempts[0].SourceResponse, Is.Not.Null);
             Assert.That(result.Attempts[0].SourceResponse!.IsSuccess, Is.True);
             Assert.That(result.Diagnostics, Has.Count.GreaterThan(0));
@@ -1633,7 +1633,7 @@ public class StructuredOutputAttemptExecutorTests
     }
 
     [Test]
-    public async Task RuntimeType_NotSupportedException_ReturnsBindingFailure_WithDiagnostics()
+    public async Task RuntimeType_NotSupportedException_ReturnsConfigurationFailure_WithDiagnostics()
     {
         const string json = """{"Value":"test"}""";
         ConfigureClientResponse(json);
@@ -1645,10 +1645,10 @@ public class StructuredOutputAttemptExecutorTests
         Assert.Multiple(() =>
         {
             Assert.That(result.IsSuccess, Is.False);
-            Assert.That(result.Outcome, Is.EqualTo(AttemptOutcome.BindingFailure));
+            Assert.That(result.Outcome, Is.EqualTo(AttemptOutcome.ConfigurationFailure));
             Assert.That(result.Attempts, Has.Count.EqualTo(1));
             Assert.That(result.Attempts[0].Outcome,
-                Is.EqualTo(AttemptOutcome.BindingFailure));
+                Is.EqualTo(AttemptOutcome.ConfigurationFailure));
             Assert.That(result.Attempts[0].SourceResponse, Is.Not.Null);
             Assert.That(result.Diagnostics, Has.Count.GreaterThan(0));
             Assert.That(result.ErrorMessage, Is.Not.Null.And.Not.Empty);

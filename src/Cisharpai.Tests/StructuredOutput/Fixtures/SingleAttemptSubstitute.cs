@@ -50,7 +50,6 @@ public sealed class SingleAttemptSubstitute
         SchemaEnforcement effectiveMode = SchemaEnforcement.Strict,
         string? errorMessage = null,
         string? refusal = null,
-        bool isConfigurationError = false,
         int promptTokens = 10,
         int completionTokens = 20)
     {
@@ -72,7 +71,6 @@ public sealed class SingleAttemptSubstitute
                 EffectiveMode = effectiveMode,
                 RawJson = rawJson,
                 Diagnostics = diagnostics ?? [],
-                IsConfigurationError = isConfigurationError,
                 PromptTokens = promptTokens,
                 CompletionTokens = completionTokens,
                 SourceResponse = sourceResponse

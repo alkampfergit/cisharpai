@@ -358,15 +358,16 @@ public sealed class StructuredOutputAttemptExecutor
         }
         catch (Exception ex) when (ex is JsonException or NotSupportedException)
         {
-            var isConfig = ex is NotSupportedException;
+            var outcome = ex is NotSupportedException
+                ? AttemptOutcome.ConfigurationFailure
+                : AttemptOutcome.BindingFailure;
             var diagnostics = new List<ValidationDiagnostic>
             {
                 new("$", ex.Message)
             }.AsReadOnly();
-            var attempt = BuildAttempt(AttemptOutcome.BindingFailure, plan, response, rawJson, diagnostics)
-                with { IsConfigurationError = isConfig };
+            var attempt = BuildAttempt(outcome, plan, response, rawJson, diagnostics);
             return StructuredOutputResult<T>.Failed(
-                AttemptOutcome.BindingFailure,
+                outcome,
                 plan.EffectiveMode,
                 attempts: [attempt],
                 diagnostics: diagnostics,
@@ -389,15 +390,16 @@ public sealed class StructuredOutputAttemptExecutor
         }
         catch (Exception ex) when (ex is JsonException or NotSupportedException)
         {
-            var isConfig = ex is NotSupportedException;
+            var outcome = ex is NotSupportedException
+                ? AttemptOutcome.ConfigurationFailure
+                : AttemptOutcome.BindingFailure;
             var diagnostics = new List<ValidationDiagnostic>
             {
                 new("$", ex.Message)
             }.AsReadOnly();
-            var attempt = BuildAttempt(AttemptOutcome.BindingFailure, plan, response, rawJson, diagnostics)
-                with { IsConfigurationError = isConfig };
+            var attempt = BuildAttempt(outcome, plan, response, rawJson, diagnostics);
             return StructuredOutputResult<object>.Failed(
-                AttemptOutcome.BindingFailure,
+                outcome,
                 plan.EffectiveMode,
                 attempts: [attempt],
                 diagnostics: diagnostics,

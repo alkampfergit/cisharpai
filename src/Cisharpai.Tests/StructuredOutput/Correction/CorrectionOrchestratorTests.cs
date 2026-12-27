@@ -188,6 +188,7 @@ public sealed class CorrectionOrchestratorTests
     [TestCase(AttemptOutcome.ProviderFailure)]
     [TestCase(AttemptOutcome.Refusal)]
     [TestCase(AttemptOutcome.IncompleteResponse)]
+    [TestCase(AttemptOutcome.ConfigurationFailure)]
     public async Task TerminalOutcome_StopsImmediately(AttemptOutcome terminal)
     {
         var sub = new SingleAttemptSubstitute()
@@ -484,14 +485,13 @@ public sealed class CorrectionOrchestratorTests
     // ── Configuration vs Correctable Binding ─────────────────────────
 
     [Test]
-    public async Task ConfigurationBindingFailure_StopsAfterOneCall()
+    public async Task ConfigurationFailure_StopsAfterOneCall()
     {
         var callCount = 0;
         var sub = new SingleAttemptSubstitute()
-            .ReturnsFailure(AttemptOutcome.BindingFailure,
+            .ReturnsFailure(AttemptOutcome.ConfigurationFailure,
                 rawJson: "{\"Amount\":42}",
                 diagnostics: [new ValidationDiagnostic("$", "Abstract types cannot be deserialized")],
-                isConfigurationError: true,
                 promptTokens: 10, completionTokens: 20)
             .ReturnsSuccess("{\"Amount\":1}");
 
@@ -502,9 +502,9 @@ public sealed class CorrectionOrchestratorTests
             WrapSubstitute<TestOrder>(sub, onCall: (n, _) => callCount = n));
 
         Assert.That(result.IsSuccess, Is.False);
-        Assert.That(result.Outcome, Is.EqualTo(AttemptOutcome.BindingFailure));
+        Assert.That(result.Outcome, Is.EqualTo(AttemptOutcome.ConfigurationFailure));
         Assert.That(result.Attempts, Has.Count.EqualTo(1));
-        Assert.That(result.Attempts[0].IsConfigurationError, Is.True);
+        Assert.That(result.Attempts[0].Outcome, Is.EqualTo(AttemptOutcome.ConfigurationFailure));
         Assert.That(result.Diagnostics, Has.Count.EqualTo(1));
         Assert.That(result.PromptTokens, Is.EqualTo(10));
         Assert.That(result.CompletionTokens, Is.EqualTo(20));
@@ -538,9 +538,7 @@ public sealed class CorrectionOrchestratorTests
         Assert.That(result.Value!.Amount, Is.EqualTo(42));
         Assert.That(result.Attempts, Has.Count.EqualTo(3));
         Assert.That(result.Attempts[0].Outcome, Is.EqualTo(AttemptOutcome.BindingFailure));
-        Assert.That(result.Attempts[0].IsConfigurationError, Is.False);
         Assert.That(result.Attempts[1].Outcome, Is.EqualTo(AttemptOutcome.BindingFailure));
-        Assert.That(result.Attempts[1].IsConfigurationError, Is.False);
         Assert.That(result.Attempts[2].Outcome, Is.EqualTo(AttemptOutcome.Success));
         Assert.That(callCount, Is.EqualTo(3));
         Assert.That(result.PromptTokens, Is.EqualTo(36));

@@ -4,7 +4,8 @@ namespace Cisharpai.StructuredOutput.Contracts;
 /// Defines the precedence order for structured-output errors.
 /// When multiple issues exist in the same response, the highest-priority
 /// outcome is reported. Terminal outcomes (provider failure, refusal,
-/// incomplete response) take precedence over parsing the body.
+/// incomplete response, configuration failure) take precedence over
+/// correctable parsing/binding errors.
 /// </summary>
 public static class ErrorPrecedence
 {
@@ -13,6 +14,7 @@ public static class ErrorPrecedence
         AttemptOutcome.ProviderFailure,
         AttemptOutcome.Refusal,
         AttemptOutcome.IncompleteResponse,
+        AttemptOutcome.ConfigurationFailure,
         AttemptOutcome.JsonSyntaxError,
         AttemptOutcome.SchemaMismatch,
         AttemptOutcome.BindingFailure
@@ -38,7 +40,8 @@ public static class ErrorPrecedence
     public static bool IsTerminal(AttemptOutcome outcome) =>
         outcome is AttemptOutcome.ProviderFailure
             or AttemptOutcome.Refusal
-            or AttemptOutcome.IncompleteResponse;
+            or AttemptOutcome.IncompleteResponse
+            or AttemptOutcome.ConfigurationFailure;
 
     /// <summary>
     /// Whether the outcome is correctable by re-prompting the model

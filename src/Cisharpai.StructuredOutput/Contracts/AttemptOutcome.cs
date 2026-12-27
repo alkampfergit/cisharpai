@@ -42,7 +42,14 @@ public enum AttemptOutcome
 
     /// <summary>
     /// Valid JSON that passes schema checks but cannot be deserialized
-    /// to the target CLR type.
+    /// to the target CLR type (model-output error, correctable).
     /// </summary>
-    BindingFailure = 6
+    BindingFailure = 6,
+
+    /// <summary>
+    /// The target type itself is unsupported for deserialization
+    /// (abstract, interface, unsupported construct). Terminal — the model
+    /// cannot fix a caller configuration issue.
+    /// </summary>
+    ConfigurationFailure = 7
 }

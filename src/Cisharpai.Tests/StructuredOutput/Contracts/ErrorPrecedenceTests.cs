@@ -68,6 +68,7 @@ public class ErrorPrecedenceTests
             Assert.That(ErrorPrecedence.IsTerminal(AttemptOutcome.ProviderFailure), Is.True);
             Assert.That(ErrorPrecedence.IsTerminal(AttemptOutcome.Refusal), Is.True);
             Assert.That(ErrorPrecedence.IsTerminal(AttemptOutcome.IncompleteResponse), Is.True);
+            Assert.That(ErrorPrecedence.IsTerminal(AttemptOutcome.ConfigurationFailure), Is.True);
             Assert.That(ErrorPrecedence.IsTerminal(AttemptOutcome.JsonSyntaxError), Is.False);
             Assert.That(ErrorPrecedence.IsTerminal(AttemptOutcome.SchemaMismatch), Is.False);
             Assert.That(ErrorPrecedence.IsTerminal(AttemptOutcome.BindingFailure), Is.False);
@@ -86,15 +87,16 @@ public class ErrorPrecedenceTests
             Assert.That(ErrorPrecedence.IsCorrectable(AttemptOutcome.ProviderFailure), Is.False);
             Assert.That(ErrorPrecedence.IsCorrectable(AttemptOutcome.Refusal), Is.False);
             Assert.That(ErrorPrecedence.IsCorrectable(AttemptOutcome.IncompleteResponse), Is.False);
+            Assert.That(ErrorPrecedence.IsCorrectable(AttemptOutcome.ConfigurationFailure), Is.False);
             Assert.That(ErrorPrecedence.IsCorrectable(AttemptOutcome.Success), Is.False);
         });
     }
 
     [Test]
-    public void GetPrecedenceOrder_ContainsSixErrorOutcomes()
+    public void GetPrecedenceOrder_ContainsSevenErrorOutcomes()
     {
         var order = ErrorPrecedence.GetPrecedenceOrder();
-        Assert.That(order, Has.Count.EqualTo(6));
+        Assert.That(order, Has.Count.EqualTo(7));
         Assert.That(order, Does.Not.Contain(AttemptOutcome.Success));
     }
 
@@ -110,6 +112,21 @@ public class ErrorPrecedenceTests
     {
         var order = ErrorPrecedence.GetPrecedenceOrder();
         Assert.That(order[^1], Is.EqualTo(AttemptOutcome.BindingFailure));
+    }
+
+    [Test]
+    public void GetPrecedenceOrder_ConfigurationFailureBeforeCorrectableErrors()
+    {
+        var order = ErrorPrecedence.GetPrecedenceOrder();
+        var configIdx = order.ToList().IndexOf(AttemptOutcome.ConfigurationFailure);
+        var jsonIdx = order.ToList().IndexOf(AttemptOutcome.JsonSyntaxError);
+        Assert.That(configIdx, Is.LessThan(jsonIdx));
+    }
+
+    [Test]
+    public void ConfigurationFailure_EnumValueIsSeven()
+    {
+        Assert.That((int)AttemptOutcome.ConfigurationFailure, Is.EqualTo(7));
     }
 
     [Test]

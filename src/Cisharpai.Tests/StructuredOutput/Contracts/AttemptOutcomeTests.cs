@@ -12,15 +12,16 @@ public class AttemptOutcomeTests
     [TestCase(AttemptOutcome.JsonSyntaxError)]
     [TestCase(AttemptOutcome.SchemaMismatch)]
     [TestCase(AttemptOutcome.BindingFailure)]
+    [TestCase(AttemptOutcome.ConfigurationFailure)]
     public void AllValues_AreDefined(AttemptOutcome outcome)
     {
         Assert.That(Enum.IsDefined(outcome), Is.True);
     }
 
     [Test]
-    public void Enum_HasExactlySevenValues()
+    public void Enum_HasExactlyEightValues()
     {
         var values = Enum.GetValues<AttemptOutcome>();
-        Assert.That(values, Has.Length.EqualTo(7));
+        Assert.That(values, Has.Length.EqualTo(8));
     }
 }
