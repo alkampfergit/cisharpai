@@ -1,8 +1,13 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Text.Json.Serialization;
+using Cisharpai.Features.Chat;
 using Cisharpai.Models;
+using Cisharpai.StructuredOutput.Attempts;
 using Cisharpai.StructuredOutput.Contracts;
 using Cisharpai.StructuredOutput.Correction;
 using Cisharpai.Tests.StructuredOutput.Fixtures;
+using NSubstitute;
 
 namespace Cisharpai.Tests.StructuredOutput.Correction;
 
@@ -713,5 +718,323 @@ public sealed class CorrectionOrchestratorTests
 
         Assert.That(attempt.Outcome, Is.EqualTo(AttemptOutcome.Success));
         Assert.That(attempt.RawJson, Is.EqualTo("{\"Amount\":7}"));
+    }
+
+    // ── End-to-End: Nested Polymorphic Correction with Real Executor ─
+
+    [Test]
+    public async Task Envelope_MissingDiscriminator_CorrectedOnRetry_Generic()
+    {
+        var callCount = 0;
+        ChatCompletionRequest? capturedOriginal = null;
+
+        var (execute, _) = CreateRealExecutorDelegate<PolymorphicEnvelope>(
+            onCall: (n, req) =>
+            {
+                callCount = n;
+                if (n == 1) capturedOriginal = req;
+            },
+            MakeResponse("""{"Order":{"Amount":42}}""", 15, 25),
+            MakeResponse("""{"Order":{"$type":"concrete","Amount":42}}""", 20, 30));
+
+        var options = new StructuredOutputOptions { MaxCorrectionAttempts = 1 };
+        var result = await CorrectionOrchestrator.ExecuteAsync(DefaultRequest, options, execute);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.IsSuccess, Is.True);
+            Assert.That(result.Value!.Order, Is.InstanceOf<ConcreteOrder>());
+            Assert.That(result.Value.Order.Amount, Is.EqualTo(42));
+            Assert.That(result.Attempts, Has.Count.EqualTo(2));
+            Assert.That(result.Attempts[0].Outcome, Is.EqualTo(AttemptOutcome.BindingFailure));
+            Assert.That(result.Attempts[0].SourceResponse, Is.Not.Null);
+            Assert.That(result.Attempts[0].Diagnostics, Has.Count.GreaterThan(0));
+            Assert.That(result.Attempts[1].Outcome, Is.EqualTo(AttemptOutcome.Success));
+            Assert.That(callCount, Is.EqualTo(2));
+            Assert.That(result.PromptTokens, Is.EqualTo(35));
+            Assert.That(result.CompletionTokens, Is.EqualTo(55));
+        });
+
+        Assert.That(capturedOriginal!.Messages, Is.SameAs(DefaultRequest.Messages));
+    }
+
+    [Test]
+    public async Task Envelope_MissingDiscriminator_CorrectedOnRetry_RuntimeType()
+    {
+        var callCount = 0;
+
+        var (execute, _) = CreateRealExecutorDelegate(
+            typeof(PolymorphicEnvelope),
+            onCall: (n, _) => callCount = n,
+            MakeResponse("""{"Order":{"Amount":42}}""", 15, 25),
+            MakeResponse("""{"Order":{"$type":"concrete","Amount":42}}""", 20, 30));
+
+        var options = new StructuredOutputOptions { MaxCorrectionAttempts = 1 };
+        var result = await CorrectionOrchestrator.ExecuteAsync(DefaultRequest, options, execute);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.IsSuccess, Is.True);
+            var envelope = (PolymorphicEnvelope)result.Value!;
+            Assert.That(envelope.Order, Is.InstanceOf<ConcreteOrder>());
+            Assert.That(envelope.Order.Amount, Is.EqualTo(42));
+            Assert.That(result.Attempts, Has.Count.EqualTo(2));
+            Assert.That(result.Attempts[0].Outcome, Is.EqualTo(AttemptOutcome.BindingFailure));
+            Assert.That(result.Attempts[1].Outcome, Is.EqualTo(AttemptOutcome.Success));
+            Assert.That(callCount, Is.EqualTo(2));
+            Assert.That(result.PromptTokens, Is.EqualTo(35));
+            Assert.That(result.CompletionTokens, Is.EqualTo(55));
+        });
+    }
+
+    [Test]
+    public async Task ListOfPolymorphic_MissingDiscriminator_CorrectedOnRetry()
+    {
+        var callCount = 0;
+
+        var (execute, _) = CreateRealExecutorDelegate<List<PolymorphicTarget>>(
+            onCall: (n, _) => callCount = n,
+            MakeResponse("""[{"Amount":42}]""", 15, 25),
+            MakeResponse("""[{"$type":"concrete","Amount":42}]""", 20, 30));
+
+        var options = new StructuredOutputOptions { MaxCorrectionAttempts = 1 };
+        var result = await CorrectionOrchestrator.ExecuteAsync(DefaultRequest, options, execute);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.IsSuccess, Is.True);
+            Assert.That(result.Value, Has.Count.EqualTo(1));
+            Assert.That(result.Value![0], Is.InstanceOf<ConcreteOrder>());
+            Assert.That(result.Value[0].Amount, Is.EqualTo(42));
+            Assert.That(result.Attempts, Has.Count.EqualTo(2));
+            Assert.That(result.Attempts[0].Outcome, Is.EqualTo(AttemptOutcome.BindingFailure));
+            Assert.That(result.Attempts[1].Outcome, Is.EqualTo(AttemptOutcome.Success));
+            Assert.That(callCount, Is.EqualTo(2));
+            Assert.That(result.PromptTokens, Is.EqualTo(35));
+            Assert.That(result.CompletionTokens, Is.EqualTo(55));
+        });
+    }
+
+    [Test]
+    public async Task CollectionEnvelope_ValidFirstMissingSecond_CorrectedOnRetry()
+    {
+        var callCount = 0;
+
+        var (execute, _) = CreateRealExecutorDelegate<PolymorphicListEnvelope>(
+            onCall: (n, _) => callCount = n,
+            MakeResponse("""{"Orders":[{"$type":"concrete","Amount":10},{"Amount":20}]}""", 15, 25),
+            MakeResponse("""{"Orders":[{"$type":"concrete","Amount":10},{"$type":"concrete","Amount":20}]}""", 20, 30));
+
+        var options = new StructuredOutputOptions { MaxCorrectionAttempts = 1 };
+        var result = await CorrectionOrchestrator.ExecuteAsync(DefaultRequest, options, execute);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.IsSuccess, Is.True);
+            Assert.That(result.Value!.Orders, Has.Count.EqualTo(2));
+            Assert.That(result.Value.Orders[0], Is.InstanceOf<ConcreteOrder>());
+            Assert.That(result.Value.Orders[0].Amount, Is.EqualTo(10));
+            Assert.That(result.Value.Orders[1], Is.InstanceOf<ConcreteOrder>());
+            Assert.That(result.Value.Orders[1].Amount, Is.EqualTo(20));
+            Assert.That(result.Attempts, Has.Count.EqualTo(2));
+            Assert.That(result.Attempts[0].Outcome, Is.EqualTo(AttemptOutcome.BindingFailure));
+            Assert.That(result.Attempts[1].Outcome, Is.EqualTo(AttemptOutcome.Success));
+            Assert.That(callCount, Is.EqualTo(2));
+        });
+    }
+
+    [Test]
+    public async Task Envelope_ZeroCorrections_ReturnsBindingFailure_ExactlyOneCall()
+    {
+        var callCount = 0;
+
+        var (execute, _) = CreateRealExecutorDelegate<PolymorphicEnvelope>(
+            onCall: (n, _) => callCount = n,
+            MakeResponse("""{"Order":{"Amount":42}}""", 10, 20));
+
+        var options = new StructuredOutputOptions { MaxCorrectionAttempts = 0 };
+        var result = await CorrectionOrchestrator.ExecuteAsync(DefaultRequest, options, execute);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.IsSuccess, Is.False);
+            Assert.That(result.Outcome, Is.EqualTo(AttemptOutcome.BindingFailure));
+            Assert.That(result.Attempts, Has.Count.EqualTo(1));
+            Assert.That(callCount, Is.EqualTo(1));
+        });
+    }
+
+    [Test]
+    public async Task NegativeControl_UnsupportedAbstract_ConfigurationFailure_ExactlyOneCall()
+    {
+        var callCount = 0;
+
+        var (execute, remaining) = CreateRealExecutorDelegate<MixedEnvelope>(
+            onCall: (n, _) => callCount = n,
+            MakeResponse("""{"Order":{"$type":"concrete","Amount":42},"Other":{"Value":"test"}}""", 10, 20),
+            MakeResponse("""{"Order":{"$type":"concrete","Amount":1},"Other":{"Value":"x"}}"""));
+
+        var options = new StructuredOutputOptions { MaxCorrectionAttempts = 3 };
+        var result = await CorrectionOrchestrator.ExecuteAsync(DefaultRequest, options, execute);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.IsSuccess, Is.False);
+            Assert.That(result.Outcome, Is.EqualTo(AttemptOutcome.ConfigurationFailure));
+            Assert.That(result.Attempts, Has.Count.EqualTo(1));
+            Assert.That(callCount, Is.EqualTo(1));
+            Assert.That(remaining.Count, Is.EqualTo(1));
+        });
+    }
+
+    // ── End-to-End Helpers ──────────────────────────────────────────────
+
+    private static readonly EnforcementPlan RealExecutorPlan = new()
+    {
+        RequestedMode = SchemaEnforcement.Strict,
+        EffectiveMode = SchemaEnforcement.Strict,
+        ProviderEnforcesSchema = true,
+        LibraryValidatesSchema = true,
+        LibraryDeserializes = true,
+        IsSupported = true
+    };
+
+    private static ChatCompletionResponse MakeResponse(
+        string content, int promptTokens = 10, int completionTokens = 20)
+    {
+        return new ChatCompletionResponse(
+            Content: content,
+            Model: "test-model",
+            PromptTokens: promptTokens,
+            CompletionTokens: completionTokens,
+            IsSuccess: true);
+    }
+
+    private static (
+        Func<ChatCompletionRequest, StructuredOutputOptions, CancellationToken, Task<StructuredOutputResult<T>>> execute,
+        Queue<ChatCompletionResponse> remaining)
+        CreateRealExecutorDelegate<T>(
+            Action<int, ChatCompletionRequest>? onCall,
+            params ChatCompletionResponse[] responses)
+    {
+        var queue = new Queue<ChatCompletionResponse>(responses);
+        var callCount = 0;
+
+        var client = Substitute.For<IChatCompletionClient>();
+        var jsonOutput = Substitute.For<IJsonOutputFeature>();
+        client.Features.Get<IJsonOutputFeature>().Returns(jsonOutput);
+
+        var schema = JsonNode.Parse("""{"type":"object"}""")!;
+        var generator = Substitute.For<ISchemaGenerator>();
+        generator.GenerateSchema(Arg.Any<Type>(), Arg.Any<JsonSerializerOptions?>())
+            .Returns(schema);
+
+        var adapter = Substitute.For<ISchemaAdapter>();
+        adapter.Adapt(Arg.Any<JsonNode>(), Arg.Any<EnforcementPlan>())
+            .Returns(new SchemaAdaptationResult { AdaptedSchema = schema });
+
+        var planResolver = Substitute.For<IEnforcementPlanResolver>();
+        planResolver.Resolve(Arg.Any<SchemaEnforcement>(), Arg.Any<SchemaAdaptationResult>())
+            .Returns(RealExecutorPlan);
+
+        var validator = Substitute.For<IOutputValidator>();
+        validator.Validate(Arg.Any<JsonElement>(), Arg.Any<JsonNode>())
+            .Returns(Array.Empty<ValidationDiagnostic>());
+
+        jsonOutput.GetChatCompletionWithJsonOutputAsync(
+                Arg.Any<ChatCompletionRequest>(), Arg.Any<JsonOutputOptions>(),
+                Arg.Any<CancellationToken>())
+            .Returns(ci =>
+            {
+                callCount++;
+                onCall?.Invoke(callCount, ci.Arg<ChatCompletionRequest>());
+                return queue.Dequeue();
+            });
+
+        var executor = new StructuredOutputAttemptExecutor(
+            client, generator, adapter, validator, planResolver);
+
+        return ((req, opts, ct) => executor.ExecuteAsync<T>(req, opts, ct), queue);
+    }
+
+    private static (
+        Func<ChatCompletionRequest, StructuredOutputOptions, CancellationToken, Task<StructuredOutputResult<object>>> execute,
+        Queue<ChatCompletionResponse> remaining)
+        CreateRealExecutorDelegate(
+            Type targetType,
+            Action<int, ChatCompletionRequest>? onCall,
+            params ChatCompletionResponse[] responses)
+    {
+        var queue = new Queue<ChatCompletionResponse>(responses);
+        var callCount = 0;
+
+        var client = Substitute.For<IChatCompletionClient>();
+        var jsonOutput = Substitute.For<IJsonOutputFeature>();
+        client.Features.Get<IJsonOutputFeature>().Returns(jsonOutput);
+
+        var schema = JsonNode.Parse("""{"type":"object"}""")!;
+        var generator = Substitute.For<ISchemaGenerator>();
+        generator.GenerateSchema(Arg.Any<Type>(), Arg.Any<JsonSerializerOptions?>())
+            .Returns(schema);
+
+        var adapter = Substitute.For<ISchemaAdapter>();
+        adapter.Adapt(Arg.Any<JsonNode>(), Arg.Any<EnforcementPlan>())
+            .Returns(new SchemaAdaptationResult { AdaptedSchema = schema });
+
+        var planResolver = Substitute.For<IEnforcementPlanResolver>();
+        planResolver.Resolve(Arg.Any<SchemaEnforcement>(), Arg.Any<SchemaAdaptationResult>())
+            .Returns(RealExecutorPlan);
+
+        var validator = Substitute.For<IOutputValidator>();
+        validator.Validate(Arg.Any<JsonElement>(), Arg.Any<JsonNode>())
+            .Returns(Array.Empty<ValidationDiagnostic>());
+
+        jsonOutput.GetChatCompletionWithJsonOutputAsync(
+                Arg.Any<ChatCompletionRequest>(), Arg.Any<JsonOutputOptions>(),
+                Arg.Any<CancellationToken>())
+            .Returns(ci =>
+            {
+                callCount++;
+                onCall?.Invoke(callCount, ci.Arg<ChatCompletionRequest>());
+                return queue.Dequeue();
+            });
+
+        var executor = new StructuredOutputAttemptExecutor(
+            client, generator, adapter, validator, planResolver);
+
+        return ((req, opts, ct) => executor.ExecuteAsync(req, targetType, opts, ct), queue);
+    }
+
+    [JsonPolymorphic(TypeDiscriminatorPropertyName = "$type")]
+    [JsonDerivedType(typeof(ConcreteOrder), "concrete")]
+    public abstract class PolymorphicTarget
+    {
+        public int Amount { get; set; }
+    }
+
+    public sealed class ConcreteOrder : PolymorphicTarget
+    {
+        public string? Detail { get; set; }
+    }
+
+    public abstract class AbstractTarget
+    {
+        public string? Value { get; set; }
+    }
+
+    public sealed class PolymorphicEnvelope
+    {
+        public PolymorphicTarget Order { get; set; } = default!;
+    }
+
+    public sealed class PolymorphicListEnvelope
+    {
+        public List<PolymorphicTarget> Orders { get; set; } = default!;
+    }
+
+    public sealed class MixedEnvelope
+    {
+        public PolymorphicTarget Order { get; set; } = default!;
+        public AbstractTarget Other { get; set; } = default!;
     }
 }

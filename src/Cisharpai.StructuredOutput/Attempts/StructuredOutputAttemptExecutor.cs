@@ -359,7 +359,7 @@ public sealed class StructuredOutputAttemptExecutor
         catch (Exception ex) when (ex is JsonException or NotSupportedException)
         {
             var outcome = ex is NotSupportedException
-                ? ClassifyNotSupported(typeof(T), serializerOptions)
+                ? ClassifyNotSupported(typeof(T), rawJson, serializerOptions)
                 : AttemptOutcome.BindingFailure;
             var diagnostics = new List<ValidationDiagnostic>
             {
@@ -391,7 +391,7 @@ public sealed class StructuredOutputAttemptExecutor
         catch (Exception ex) when (ex is JsonException or NotSupportedException)
         {
             var outcome = ex is NotSupportedException
-                ? ClassifyNotSupported(targetType, serializerOptions)
+                ? ClassifyNotSupported(targetType, rawJson, serializerOptions)
                 : AttemptOutcome.BindingFailure;
             var diagnostics = new List<ValidationDiagnostic>
             {
@@ -408,7 +408,7 @@ public sealed class StructuredOutputAttemptExecutor
     }
 
     private static AttemptOutcome ClassifyNotSupported(
-        Type targetType, JsonSerializerOptions options)
+        Type targetType, string rawJson, JsonSerializerOptions options)
     {
         try
         {
@@ -418,10 +418,99 @@ public sealed class StructuredOutputAttemptExecutor
         }
         catch
         {
-            // Type info unavailable — genuinely unsupported configuration
+            return AttemptOutcome.ConfigurationFailure;
+        }
+
+        try
+        {
+            using var doc = JsonDocument.Parse(rawJson);
+            var visited = new HashSet<Type>();
+            if (ContainsMissingDiscriminator(targetType, doc.RootElement, options, visited))
+                return AttemptOutcome.BindingFailure;
+        }
+        catch
+        {
+            // Parse failure — fall through to ConfigurationFailure
         }
 
         return AttemptOutcome.ConfigurationFailure;
+    }
+
+    private static bool ContainsMissingDiscriminator(
+        Type type, JsonElement json, JsonSerializerOptions options, HashSet<Type> visited)
+    {
+        var typeInfo = ResolveTypeInfo(type, options);
+        if (typeInfo is null)
+            return false;
+
+        if (IsMissingDiscriminator(typeInfo, json))
+            return true;
+
+        if (!visited.Add(type))
+            return false;
+
+        return json.ValueKind switch
+        {
+            JsonValueKind.Object => HasPropertyMissingDiscriminator(typeInfo, json, options, visited),
+            JsonValueKind.Array => HasElementMissingDiscriminator(type, json, options, visited),
+            _ => false
+        };
+    }
+
+    private static System.Text.Json.Serialization.Metadata.JsonTypeInfo? ResolveTypeInfo(
+        Type type, JsonSerializerOptions options)
+    {
+        try { return options.GetTypeInfo(type); }
+        catch { return null; }
+    }
+
+    private static bool IsMissingDiscriminator(
+        System.Text.Json.Serialization.Metadata.JsonTypeInfo typeInfo, JsonElement json)
+    {
+        return typeInfo.PolymorphismOptions is { DerivedTypes.Count: > 0 } poly
+            && json.ValueKind == JsonValueKind.Object
+            && !json.TryGetProperty(poly.TypeDiscriminatorPropertyName, out _);
+    }
+
+    private static bool HasPropertyMissingDiscriminator(
+        System.Text.Json.Serialization.Metadata.JsonTypeInfo typeInfo,
+        JsonElement json, JsonSerializerOptions options, HashSet<Type> visited)
+    {
+        foreach (var prop in typeInfo.Properties)
+        {
+            if (json.TryGetProperty(prop.Name, out var val)
+                && ContainsMissingDiscriminator(prop.PropertyType, val, options, visited))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static bool HasElementMissingDiscriminator(
+        Type collectionType, JsonElement json,
+        JsonSerializerOptions options, HashSet<Type> visited)
+    {
+        var elementType = GetCollectionElementType(collectionType);
+        return elementType is not null
+            && json.EnumerateArray().Any(e =>
+                ContainsMissingDiscriminator(elementType, e, options, visited));
+    }
+
+    private static Type? GetCollectionElementType(Type type)
+    {
+        if (type == typeof(string))
+            return null;
+
+        if (type.IsArray)
+            return type.GetElementType();
+
+        var enumerable = Array.Find(
+            type.GetInterfaces(),
+            i => i.IsGenericType && i.GetGenericTypeDefinition() == typeof(IEnumerable<>));
+
+        return enumerable?.GetGenericArguments()[0];
     }
 
     private static StructuredOutputAttempt BuildAttempt(

@@ -1776,6 +1776,244 @@ public class StructuredOutputAttemptExecutorTests
 
     #endregion
 
+    #region Polymorphic binding — nested and collection targets
+
+    [Test]
+    public async Task Generic_Envelope_MissingDiscriminator_ReturnsBindingFailure()
+    {
+        const string json = """{"Order":{"Amount":42}}""";
+        ConfigureClientResponse(json);
+
+        var result = await _executor.ExecuteAsync<PolymorphicEnvelope>(
+            CreateRequest(), new StructuredOutputOptions());
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.IsSuccess, Is.False);
+            Assert.That(result.Outcome, Is.EqualTo(AttemptOutcome.BindingFailure));
+            Assert.That(result.Attempts, Has.Count.EqualTo(1));
+            Assert.That(result.Attempts[0].Outcome, Is.EqualTo(AttemptOutcome.BindingFailure));
+            Assert.That(result.Diagnostics, Has.Count.GreaterThan(0));
+            Assert.That(result.PromptTokens, Is.EqualTo(10));
+            Assert.That(result.CompletionTokens, Is.EqualTo(20));
+        });
+    }
+
+    [Test]
+    public async Task RuntimeType_Envelope_MissingDiscriminator_ReturnsBindingFailure()
+    {
+        const string json = """{"Order":{"Amount":42}}""";
+        ConfigureClientResponse(json);
+
+        var result = await _executor.ExecuteAsync(
+            CreateRequest(), typeof(PolymorphicEnvelope),
+            new StructuredOutputOptions());
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.IsSuccess, Is.False);
+            Assert.That(result.Outcome, Is.EqualTo(AttemptOutcome.BindingFailure));
+            Assert.That(result.Attempts, Has.Count.EqualTo(1));
+            Assert.That(result.Attempts[0].Outcome, Is.EqualTo(AttemptOutcome.BindingFailure));
+            Assert.That(result.Diagnostics, Has.Count.GreaterThan(0));
+            Assert.That(result.PromptTokens, Is.EqualTo(10));
+            Assert.That(result.CompletionTokens, Is.EqualTo(20));
+        });
+    }
+
+    [Test]
+    public async Task Generic_Envelope_WithDiscriminator_ReturnsSuccess()
+    {
+        const string json = """{"Order":{"$type":"concrete","Amount":42}}""";
+        ConfigureClientResponse(json);
+
+        var result = await _executor.ExecuteAsync<PolymorphicEnvelope>(
+            CreateRequest(), new StructuredOutputOptions());
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.IsSuccess, Is.True);
+            Assert.That(result.Value!.Order, Is.InstanceOf<ConcreteOrder>());
+            Assert.That(result.Value.Order.Amount, Is.EqualTo(42));
+        });
+    }
+
+    [Test]
+    public async Task RuntimeType_Envelope_WithDiscriminator_ReturnsSuccess()
+    {
+        const string json = """{"Order":{"$type":"concrete","Amount":42}}""";
+        ConfigureClientResponse(json);
+
+        var result = await _executor.ExecuteAsync(
+            CreateRequest(), typeof(PolymorphicEnvelope),
+            new StructuredOutputOptions());
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.IsSuccess, Is.True);
+            var envelope = (PolymorphicEnvelope)result.Value!;
+            Assert.That(envelope.Order, Is.InstanceOf<ConcreteOrder>());
+            Assert.That(envelope.Order.Amount, Is.EqualTo(42));
+        });
+    }
+
+    [Test]
+    public async Task Generic_ListOfPolymorphic_MissingDiscriminator_ReturnsBindingFailure()
+    {
+        const string json = """[{"Amount":42}]""";
+        ConfigureClientResponse(json);
+
+        var result = await _executor.ExecuteAsync<List<PolymorphicTarget>>(
+            CreateRequest(), new StructuredOutputOptions());
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.IsSuccess, Is.False);
+            Assert.That(result.Outcome, Is.EqualTo(AttemptOutcome.BindingFailure));
+            Assert.That(result.Attempts, Has.Count.EqualTo(1));
+            Assert.That(result.Attempts[0].Outcome, Is.EqualTo(AttemptOutcome.BindingFailure));
+            Assert.That(result.Diagnostics, Has.Count.GreaterThan(0));
+        });
+    }
+
+    [Test]
+    public async Task RuntimeType_ListOfPolymorphic_MissingDiscriminator_ReturnsBindingFailure()
+    {
+        const string json = """[{"Amount":42}]""";
+        ConfigureClientResponse(json);
+
+        var result = await _executor.ExecuteAsync(
+            CreateRequest(), typeof(List<PolymorphicTarget>),
+            new StructuredOutputOptions());
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.IsSuccess, Is.False);
+            Assert.That(result.Outcome, Is.EqualTo(AttemptOutcome.BindingFailure));
+            Assert.That(result.Attempts, Has.Count.EqualTo(1));
+            Assert.That(result.Attempts[0].Outcome, Is.EqualTo(AttemptOutcome.BindingFailure));
+            Assert.That(result.Diagnostics, Has.Count.GreaterThan(0));
+        });
+    }
+
+    [Test]
+    public async Task Generic_ListOfPolymorphic_WithDiscriminator_ReturnsSuccess()
+    {
+        const string json = """[{"$type":"concrete","Amount":42}]""";
+        ConfigureClientResponse(json);
+
+        var result = await _executor.ExecuteAsync<List<PolymorphicTarget>>(
+            CreateRequest(), new StructuredOutputOptions());
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.IsSuccess, Is.True);
+            Assert.That(result.Value, Has.Count.EqualTo(1));
+            Assert.That(result.Value![0], Is.InstanceOf<ConcreteOrder>());
+            Assert.That(result.Value[0].Amount, Is.EqualTo(42));
+        });
+    }
+
+    [Test]
+    public async Task Generic_CollectionEnvelope_ValidFirstMissingSecond_ReturnsBindingFailure()
+    {
+        const string json = """{"Orders":[{"$type":"concrete","Amount":10},{"Amount":20}]}""";
+        ConfigureClientResponse(json);
+
+        var result = await _executor.ExecuteAsync<PolymorphicListEnvelope>(
+            CreateRequest(), new StructuredOutputOptions());
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.IsSuccess, Is.False);
+            Assert.That(result.Outcome, Is.EqualTo(AttemptOutcome.BindingFailure));
+            Assert.That(result.Attempts, Has.Count.EqualTo(1));
+            Assert.That(result.Attempts[0].Outcome, Is.EqualTo(AttemptOutcome.BindingFailure));
+            Assert.That(result.Diagnostics, Has.Count.GreaterThan(0));
+        });
+    }
+
+    [Test]
+    public async Task RuntimeType_CollectionEnvelope_ValidFirstMissingSecond_ReturnsBindingFailure()
+    {
+        const string json = """{"Orders":[{"$type":"concrete","Amount":10},{"Amount":20}]}""";
+        ConfigureClientResponse(json);
+
+        var result = await _executor.ExecuteAsync(
+            CreateRequest(), typeof(PolymorphicListEnvelope),
+            new StructuredOutputOptions());
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.IsSuccess, Is.False);
+            Assert.That(result.Outcome, Is.EqualTo(AttemptOutcome.BindingFailure));
+            Assert.That(result.Attempts, Has.Count.EqualTo(1));
+            Assert.That(result.Attempts[0].Outcome, Is.EqualTo(AttemptOutcome.BindingFailure));
+            Assert.That(result.Diagnostics, Has.Count.GreaterThan(0));
+        });
+    }
+
+    [Test]
+    public async Task Generic_CollectionEnvelope_AllWithDiscriminator_ReturnsSuccess()
+    {
+        const string json = """{"Orders":[{"$type":"concrete","Amount":10},{"$type":"concrete","Amount":20}]}""";
+        ConfigureClientResponse(json);
+
+        var result = await _executor.ExecuteAsync<PolymorphicListEnvelope>(
+            CreateRequest(), new StructuredOutputOptions());
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.IsSuccess, Is.True);
+            Assert.That(result.Value!.Orders, Has.Count.EqualTo(2));
+            Assert.That(result.Value.Orders[0], Is.InstanceOf<ConcreteOrder>());
+            Assert.That(result.Value.Orders[0].Amount, Is.EqualTo(10));
+            Assert.That(result.Value.Orders[1], Is.InstanceOf<ConcreteOrder>());
+            Assert.That(result.Value.Orders[1].Amount, Is.EqualTo(20));
+        });
+    }
+
+    [Test]
+    public async Task Generic_MixedEnvelope_ValidPolymorphicSibling_UnsupportedAbstract_ReturnsConfigurationFailure()
+    {
+        const string json = """{"Order":{"$type":"concrete","Amount":42},"Other":{"Value":"test"}}""";
+        ConfigureClientResponse(json);
+
+        var result = await _executor.ExecuteAsync<MixedEnvelope>(
+            CreateRequest(), new StructuredOutputOptions());
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.IsSuccess, Is.False);
+            Assert.That(result.Outcome, Is.EqualTo(AttemptOutcome.ConfigurationFailure));
+            Assert.That(result.Attempts, Has.Count.EqualTo(1));
+            Assert.That(result.Attempts[0].Outcome, Is.EqualTo(AttemptOutcome.ConfigurationFailure));
+            Assert.That(result.Diagnostics, Has.Count.GreaterThan(0));
+        });
+    }
+
+    [Test]
+    public async Task RuntimeType_MixedEnvelope_ValidPolymorphicSibling_UnsupportedAbstract_ReturnsConfigurationFailure()
+    {
+        const string json = """{"Order":{"$type":"concrete","Amount":42},"Other":{"Value":"test"}}""";
+        ConfigureClientResponse(json);
+
+        var result = await _executor.ExecuteAsync(
+            CreateRequest(), typeof(MixedEnvelope),
+            new StructuredOutputOptions());
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.IsSuccess, Is.False);
+            Assert.That(result.Outcome, Is.EqualTo(AttemptOutcome.ConfigurationFailure));
+            Assert.That(result.Attempts, Has.Count.EqualTo(1));
+            Assert.That(result.Attempts[0].Outcome, Is.EqualTo(AttemptOutcome.ConfigurationFailure));
+            Assert.That(result.Diagnostics, Has.Count.GreaterThan(0));
+        });
+    }
+
+    #endregion
+
     #region Helpers
 
     private static ChatCompletionRequest CreateRequest() =>
@@ -1833,6 +2071,22 @@ public class StructuredOutputAttemptExecutorTests
     public sealed class ConcreteOrder : PolymorphicTarget
     {
         public string? Detail { get; set; }
+    }
+
+    public sealed class PolymorphicEnvelope
+    {
+        public PolymorphicTarget Order { get; set; } = default!;
+    }
+
+    public sealed class PolymorphicListEnvelope
+    {
+        public List<PolymorphicTarget> Orders { get; set; } = default!;
+    }
+
+    public sealed class MixedEnvelope
+    {
+        public PolymorphicTarget Order { get; set; } = default!;
+        public AbstractTarget Other { get; set; } = default!;
     }
 
     #endregion
