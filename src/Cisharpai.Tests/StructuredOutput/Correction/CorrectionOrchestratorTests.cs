@@ -883,7 +883,7 @@ public sealed class CorrectionOrchestratorTests
             Assert.That(result.Outcome, Is.EqualTo(AttemptOutcome.ConfigurationFailure));
             Assert.That(result.Attempts, Has.Count.EqualTo(1));
             Assert.That(callCount, Is.EqualTo(1));
-            Assert.That(remaining.Count, Is.EqualTo(1));
+            Assert.That(remaining, Has.Count.EqualTo(1));
         });
     }
 
