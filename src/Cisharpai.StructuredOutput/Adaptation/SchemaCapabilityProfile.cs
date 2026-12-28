@@ -53,6 +53,14 @@ public sealed record SchemaCapabilityProfile
     public bool SupportsNativeStrict { get; init; }
 
     /// <summary>
+    /// The model or deployment identifier this profile was declared for.
+    /// When set, the executor verifies the effective request model matches
+    /// before claiming native strict enforcement. When null, no model
+    /// binding check is performed (backward compatible).
+    /// </summary>
+    public string? DeclaredModelIdentifier { get; init; }
+
+    /// <summary>
     /// A profile that accepts every recognised construct without transformation.
     /// </summary>
     public static SchemaCapabilityProfile Permissive { get; } = new();

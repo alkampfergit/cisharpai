@@ -2933,10 +2933,418 @@ public class StructuredOutputAttemptExecutorTests
 
     #endregion
 
+    #region Model binding validation
+
+    [Test]
+    public async Task Generic_ModelBinding_RequestModelMatchesDeclared_Succeeds()
+    {
+        const string json = """{"Name":"Alice"}""";
+        ConfigureClientResponse(json);
+        var executor = CreateExecutorWithDeclaredModel("gpt-4o");
+        var request = new ChatCompletionRequest(
+            Messages: [new LlmMessage(LlmRole.User, "Test")],
+            Model: "gpt-4o");
+
+        var result = await executor.ExecuteAsync<TestDto>(
+            request, new StructuredOutputOptions());
+
+        Assert.That(result.IsSuccess, Is.True);
+    }
+
+    [Test]
+    public async Task Generic_ModelBinding_RequestModelMismatch_Strict_RejectsWithZeroCalls()
+    {
+        ConfigureClientResponse("""{"Name":"Alice"}""");
+        var executor = CreateExecutorWithDeclaredModel("gpt-4o");
+        var request = new ChatCompletionRequest(
+            Messages: [new LlmMessage(LlmRole.User, "Test")],
+            Model: "gpt-3.5-turbo");
+
+        var result = await executor.ExecuteAsync<TestDto>(
+            request, new StructuredOutputOptions());
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.IsSuccess, Is.False);
+            Assert.That(result.ErrorMessage, Does.Contain("gpt-3.5-turbo"));
+            Assert.That(result.ErrorMessage, Does.Contain("gpt-4o"));
+            Assert.That(result.ErrorMessage, Does.Contain("does not match"));
+        });
+        await _jsonOutputFeature.DidNotReceive().GetChatCompletionWithJsonOutputAsync(
+            Arg.Any<ChatCompletionRequest>(), Arg.Any<JsonOutputOptions>(),
+            Arg.Any<CancellationToken>());
+        await _client.DidNotReceive().GetChatCompletionAsync(
+            Arg.Any<ChatCompletionRequest>(), Arg.Any<CancellationToken>());
+    }
+
+    [Test]
+    public async Task Generic_ModelBinding_ExtraParametersModelOverride_Mismatch_Strict_RejectsWithZeroCalls()
+    {
+        ConfigureClientResponse("""{"Name":"Alice"}""");
+        var executor = CreateExecutorWithDeclaredModel("gpt-4o");
+        var extras = JsonDocument.Parse("""{"model":"gpt-3.5-turbo","temperature":0.5}""")
+            .RootElement;
+        var request = new ChatCompletionRequest(
+            Messages: [new LlmMessage(LlmRole.User, "Test")],
+            ExtraParameters: extras);
+
+        var result = await executor.ExecuteAsync<TestDto>(
+            request, new StructuredOutputOptions());
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.IsSuccess, Is.False);
+            Assert.That(result.ErrorMessage, Does.Contain("gpt-3.5-turbo"));
+            Assert.That(result.ErrorMessage, Does.Contain("gpt-4o"));
+        });
+        await _jsonOutputFeature.DidNotReceive().GetChatCompletionWithJsonOutputAsync(
+            Arg.Any<ChatCompletionRequest>(), Arg.Any<JsonOutputOptions>(),
+            Arg.Any<CancellationToken>());
+        await _client.DidNotReceive().GetChatCompletionAsync(
+            Arg.Any<ChatCompletionRequest>(), Arg.Any<CancellationToken>());
+    }
+
+    [Test]
+    public async Task Generic_ModelBinding_ExtraParametersModelOverride_Matches_Succeeds()
+    {
+        const string json = """{"Name":"Alice"}""";
+        ConfigureClientResponse(json);
+        var executor = CreateExecutorWithDeclaredModel("gpt-4o");
+        var extras = JsonDocument.Parse("""{"model":"gpt-4o","temperature":0.5}""")
+            .RootElement;
+        var request = new ChatCompletionRequest(
+            Messages: [new LlmMessage(LlmRole.User, "Test")],
+            ExtraParameters: extras);
+
+        var result = await executor.ExecuteAsync<TestDto>(
+            request, new StructuredOutputOptions());
+
+        Assert.That(result.IsSuccess, Is.True);
+    }
+
+    [Test]
+    public async Task Generic_ModelBinding_NullRequestModel_NullExtrasModel_Succeeds()
+    {
+        const string json = """{"Name":"Alice"}""";
+        ConfigureClientResponse(json);
+        var executor = CreateExecutorWithDeclaredModel("gpt-4o");
+
+        var result = await executor.ExecuteAsync<TestDto>(
+            CreateRequest(), new StructuredOutputOptions());
+
+        Assert.That(result.IsSuccess, Is.True,
+            "Null model means client default — assumed to match declared profile");
+    }
+
+    [Test]
+    public async Task Generic_ModelBinding_NullDeclaredModel_NoBindingCheck_Succeeds()
+    {
+        const string json = """{"Name":"Alice"}""";
+        ConfigureClientResponse(json);
+        var request = new ChatCompletionRequest(
+            Messages: [new LlmMessage(LlmRole.User, "Test")],
+            Model: "any-model-at-all");
+
+        var result = await _executor.ExecuteAsync<TestDto>(
+            request, new StructuredOutputOptions());
+
+        Assert.That(result.IsSuccess, Is.True,
+            "No declared model — backward compatible, no binding check");
+    }
+
+    [Test]
+    public async Task Generic_ModelBinding_CaseInsensitive_Succeeds()
+    {
+        const string json = """{"Name":"Alice"}""";
+        ConfigureClientResponse(json);
+        var executor = CreateExecutorWithDeclaredModel("gpt-4o");
+        var request = new ChatCompletionRequest(
+            Messages: [new LlmMessage(LlmRole.User, "Test")],
+            Model: "GPT-4O");
+
+        var result = await executor.ExecuteAsync<TestDto>(
+            request, new StructuredOutputOptions());
+
+        Assert.That(result.IsSuccess, Is.True,
+            "Model comparison should be case-insensitive");
+    }
+
+    [Test]
+    public async Task Generic_ModelBinding_AutoSelectingStrict_ModelMismatch_FallsToJsonMode()
+    {
+        const string json = """{"Name":"Alice"}""";
+        ConfigureClientResponse(json);
+        var autoPlanSelectingStrict = new EnforcementPlan
+        {
+            RequestedMode = SchemaEnforcement.Auto,
+            EffectiveMode = SchemaEnforcement.Strict,
+            ProviderEnforcesSchema = true,
+            IsSupported = true
+        };
+        var jsonModePlan = new EnforcementPlan
+        {
+            RequestedMode = SchemaEnforcement.JsonMode,
+            EffectiveMode = SchemaEnforcement.JsonMode,
+            ProviderEnforcesSchema = false,
+            LibraryValidatesSchema = true,
+            IsSupported = true
+        };
+        _planResolver.Resolve(SchemaEnforcement.Auto, Arg.Any<SchemaAdaptationResult>())
+            .Returns(autoPlanSelectingStrict);
+        _planResolver.Resolve(SchemaEnforcement.JsonMode, Arg.Any<SchemaAdaptationResult>())
+            .Returns(jsonModePlan);
+        var executor = CreateExecutorWithDeclaredModel("gpt-4o");
+        var request = new ChatCompletionRequest(
+            Messages: [new LlmMessage(LlmRole.User, "Test")],
+            Model: "gpt-3.5-turbo");
+
+        var result = await executor.ExecuteAsync<TestDto>(
+            request, new StructuredOutputOptions { Enforcement = SchemaEnforcement.Auto });
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.IsSuccess, Is.True);
+            Assert.That(result.EffectiveMode, Is.EqualTo(SchemaEnforcement.JsonMode));
+        });
+    }
+
+    [Test]
+    public async Task Generic_ModelBinding_AutoSelectingStrict_ModelMismatch_JsonModeUnavailable_FallsToPrompt()
+    {
+        const string json = """{"Name":"Alice"}""";
+        ConfigureClientResponse(json);
+        var autoPlanSelectingStrict = new EnforcementPlan
+        {
+            RequestedMode = SchemaEnforcement.Auto,
+            EffectiveMode = SchemaEnforcement.Strict,
+            ProviderEnforcesSchema = true,
+            IsSupported = true
+        };
+        var jsonModeRejected = new EnforcementPlan
+        {
+            RequestedMode = SchemaEnforcement.JsonMode,
+            EffectiveMode = SchemaEnforcement.JsonMode,
+            IsSupported = false,
+            RejectionReason = "No JSON feature"
+        };
+        var promptPlan = new EnforcementPlan
+        {
+            RequestedMode = SchemaEnforcement.Prompt,
+            EffectiveMode = SchemaEnforcement.Prompt,
+            ProviderEnforcesSchema = false,
+            LibraryValidatesSchema = true,
+            IsSupported = true
+        };
+        _planResolver.Resolve(SchemaEnforcement.Auto, Arg.Any<SchemaAdaptationResult>())
+            .Returns(autoPlanSelectingStrict);
+        _planResolver.Resolve(SchemaEnforcement.JsonMode, Arg.Any<SchemaAdaptationResult>())
+            .Returns(jsonModeRejected);
+        _planResolver.Resolve(SchemaEnforcement.Prompt, Arg.Any<SchemaAdaptationResult>())
+            .Returns(promptPlan);
+        var executor = CreateExecutorWithDeclaredModel("gpt-4o");
+        var request = new ChatCompletionRequest(
+            Messages: [new LlmMessage(LlmRole.User, "Test")],
+            Model: "gpt-3.5-turbo");
+
+        var result = await executor.ExecuteAsync<TestDto>(
+            request, new StructuredOutputOptions { Enforcement = SchemaEnforcement.Auto });
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.IsSuccess, Is.True);
+            Assert.That(result.EffectiveMode, Is.EqualTo(SchemaEnforcement.Prompt));
+        });
+    }
+
+    [Test]
+    public async Task Generic_ModelBinding_AutoSelectingStrict_ModelMismatch_AllFallbacksFail_RejectsWithZeroCalls()
+    {
+        ConfigureClientResponse("""{"Name":"Alice"}""");
+        var autoPlanSelectingStrict = new EnforcementPlan
+        {
+            RequestedMode = SchemaEnforcement.Auto,
+            EffectiveMode = SchemaEnforcement.Strict,
+            ProviderEnforcesSchema = true,
+            IsSupported = true
+        };
+        var jsonModeRejected = new EnforcementPlan
+        {
+            RequestedMode = SchemaEnforcement.JsonMode,
+            EffectiveMode = SchemaEnforcement.JsonMode,
+            IsSupported = false,
+            RejectionReason = "Pipeline keyword"
+        };
+        var promptRejected = new EnforcementPlan
+        {
+            RequestedMode = SchemaEnforcement.Prompt,
+            EffectiveMode = SchemaEnforcement.Prompt,
+            IsSupported = false,
+            RejectionReason = "Pipeline keyword"
+        };
+        _planResolver.Resolve(SchemaEnforcement.Auto, Arg.Any<SchemaAdaptationResult>())
+            .Returns(autoPlanSelectingStrict);
+        _planResolver.Resolve(SchemaEnforcement.JsonMode, Arg.Any<SchemaAdaptationResult>())
+            .Returns(jsonModeRejected);
+        _planResolver.Resolve(SchemaEnforcement.Prompt, Arg.Any<SchemaAdaptationResult>())
+            .Returns(promptRejected);
+        var executor = CreateExecutorWithDeclaredModel("gpt-4o");
+        var request = new ChatCompletionRequest(
+            Messages: [new LlmMessage(LlmRole.User, "Test")],
+            Model: "gpt-3.5-turbo");
+
+        var result = await executor.ExecuteAsync<TestDto>(
+            request, new StructuredOutputOptions { Enforcement = SchemaEnforcement.Auto });
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.IsSuccess, Is.False);
+            Assert.That(result.ErrorMessage, Does.Contain("no non-native fallback"));
+        });
+        await _jsonOutputFeature.DidNotReceive().GetChatCompletionWithJsonOutputAsync(
+            Arg.Any<ChatCompletionRequest>(), Arg.Any<JsonOutputOptions>(),
+            Arg.Any<CancellationToken>());
+        await _client.DidNotReceive().GetChatCompletionAsync(
+            Arg.Any<ChatCompletionRequest>(), Arg.Any<CancellationToken>());
+    }
+
+    [Test]
+    public async Task Generic_ModelBinding_PromptMode_ModelMismatch_NoBindingCheck_Succeeds()
+    {
+        const string json = """{"Name":"Alice"}""";
+        ConfigureClientResponse(json);
+        var promptPlan = SupportedPlan with
+        {
+            RequestedMode = SchemaEnforcement.Prompt,
+            EffectiveMode = SchemaEnforcement.Prompt,
+            ProviderEnforcesSchema = false
+        };
+        _planResolver.Resolve(Arg.Any<SchemaEnforcement>(), Arg.Any<SchemaAdaptationResult>())
+            .Returns(promptPlan);
+        var executor = CreateExecutorWithDeclaredModel("gpt-4o");
+        var request = new ChatCompletionRequest(
+            Messages: [new LlmMessage(LlmRole.User, "Test")],
+            Model: "gpt-3.5-turbo");
+
+        var result = await executor.ExecuteAsync<TestDto>(
+            request, new StructuredOutputOptions());
+
+        Assert.That(result.IsSuccess, Is.True,
+            "Prompt mode does not claim native enforcement — model binding is irrelevant");
+    }
+
+    [Test]
+    public async Task Generic_ModelBinding_JsonMode_ModelMismatch_NoBindingCheck_Succeeds()
+    {
+        const string json = """{"Name":"Alice"}""";
+        ConfigureClientResponse(json);
+        var jsonModePlan = SupportedPlan with
+        {
+            RequestedMode = SchemaEnforcement.JsonMode,
+            EffectiveMode = SchemaEnforcement.JsonMode,
+            ProviderEnforcesSchema = false
+        };
+        _planResolver.Resolve(Arg.Any<SchemaEnforcement>(), Arg.Any<SchemaAdaptationResult>())
+            .Returns(jsonModePlan);
+        var executor = CreateExecutorWithDeclaredModel("gpt-4o");
+        var request = new ChatCompletionRequest(
+            Messages: [new LlmMessage(LlmRole.User, "Test")],
+            Model: "gpt-3.5-turbo");
+
+        var result = await executor.ExecuteAsync<TestDto>(
+            request, new StructuredOutputOptions());
+
+        Assert.That(result.IsSuccess, Is.True,
+            "JsonMode does not claim native enforcement — model binding is irrelevant");
+    }
+
+    [Test]
+    public async Task RuntimeType_ModelBinding_Mismatch_Strict_RejectsWithZeroCalls()
+    {
+        ConfigureClientResponse("""{"Name":"Alice"}""");
+        var executor = CreateExecutorWithDeclaredModel("gpt-4o");
+        var request = new ChatCompletionRequest(
+            Messages: [new LlmMessage(LlmRole.User, "Test")],
+            Model: "gpt-3.5-turbo");
+
+        var result = await executor.ExecuteAsync(
+            request, typeof(TestDto), new StructuredOutputOptions());
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.IsSuccess, Is.False);
+            Assert.That(result.ErrorMessage, Does.Contain("gpt-3.5-turbo"));
+            Assert.That(result.ErrorMessage, Does.Contain("does not match"));
+        });
+        await _jsonOutputFeature.DidNotReceive().GetChatCompletionWithJsonOutputAsync(
+            Arg.Any<ChatCompletionRequest>(), Arg.Any<JsonOutputOptions>(),
+            Arg.Any<CancellationToken>());
+        await _client.DidNotReceive().GetChatCompletionAsync(
+            Arg.Any<ChatCompletionRequest>(), Arg.Any<CancellationToken>());
+    }
+
+    [Test]
+    public async Task ExplicitSchema_ModelBinding_Mismatch_Strict_RejectsWithZeroCalls()
+    {
+        ConfigureClientResponse("""{"value":42}""");
+        var executor = CreateExecutorWithDeclaredModel("gpt-4o");
+        var request = new ChatCompletionRequest(
+            Messages: [new LlmMessage(LlmRole.User, "Test")],
+            Model: "gpt-3.5-turbo");
+        var explicitSchema = JsonNode.Parse("""{"type":"object"}""")!;
+
+        var result = await executor.ExecuteAsync(
+            request, explicitSchema, new StructuredOutputOptions());
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.IsSuccess, Is.False);
+            Assert.That(result.ErrorMessage, Does.Contain("gpt-3.5-turbo"));
+            Assert.That(result.ErrorMessage, Does.Contain("does not match"));
+        });
+        await _jsonOutputFeature.DidNotReceive().GetChatCompletionWithJsonOutputAsync(
+            Arg.Any<ChatCompletionRequest>(), Arg.Any<JsonOutputOptions>(),
+            Arg.Any<CancellationToken>());
+        await _client.DidNotReceive().GetChatCompletionAsync(
+            Arg.Any<ChatCompletionRequest>(), Arg.Any<CancellationToken>());
+    }
+
+    [Test]
+    public async Task Generic_ModelBinding_ExtraParametersModelOverride_TakesPrecedenceOverRequestModel()
+    {
+        ConfigureClientResponse("""{"Name":"Alice"}""");
+        var executor = CreateExecutorWithDeclaredModel("gpt-4o");
+        var extras = JsonDocument.Parse("""{"model":"gpt-3.5-turbo"}""")
+            .RootElement;
+        var request = new ChatCompletionRequest(
+            Messages: [new LlmMessage(LlmRole.User, "Test")],
+            Model: "gpt-4o",
+            ExtraParameters: extras);
+
+        var result = await executor.ExecuteAsync<TestDto>(
+            request, new StructuredOutputOptions());
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.IsSuccess, Is.False,
+                "ExtraParameters.model override takes precedence over request.Model");
+            Assert.That(result.ErrorMessage, Does.Contain("gpt-3.5-turbo"));
+        });
+        await _jsonOutputFeature.DidNotReceive().GetChatCompletionWithJsonOutputAsync(
+            Arg.Any<ChatCompletionRequest>(), Arg.Any<JsonOutputOptions>(),
+            Arg.Any<CancellationToken>());
+        await _client.DidNotReceive().GetChatCompletionAsync(
+            Arg.Any<ChatCompletionRequest>(), Arg.Any<CancellationToken>());
+    }
+
+    #endregion
+
     #region Helpers
 
     private static ChatCompletionRequest CreateRequest() =>
         new(Messages: [new LlmMessage(LlmRole.User, "Test prompt")]);
+
+    private StructuredOutputAttemptExecutor CreateExecutorWithDeclaredModel(string declaredModel) =>
+        new(_client, _generator, _adapter, _validator, _planResolver, declaredModel);
 
     private void ConfigureClientResponse(
         string content,
