@@ -887,6 +887,533 @@ public sealed class CorrectionOrchestratorTests
         });
     }
 
+    // ── Defect 1: Selected Derived Type ───────────────────────────────
+
+    [Test]
+    public async Task SelectedDerived_UnsupportedAbstract_ConfigurationFailure_ExactlyOneCall()
+    {
+        var callCount = 0;
+
+        var (execute, remaining) = CreateRealExecutorDelegate<SelectableWithUnsupported>(
+            onCall: (n, _) => callCount = n,
+            MakeResponse("""{"$type":"derived","Id":1,"Unsupported":{"Value":"test"}}""", 10, 20),
+            MakeResponse("""{"$type":"derived","Id":1,"Unsupported":{"Value":"x"}}"""));
+
+        var options = new StructuredOutputOptions { MaxCorrectionAttempts = 3 };
+        var result = await CorrectionOrchestrator.ExecuteAsync(DefaultRequest, options, execute);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.IsSuccess, Is.False);
+            Assert.That(result.Outcome, Is.EqualTo(AttemptOutcome.ConfigurationFailure));
+            Assert.That(result.Attempts, Has.Count.EqualTo(1));
+            Assert.That(callCount, Is.EqualTo(1));
+            Assert.That(remaining, Has.Count.EqualTo(1));
+        });
+    }
+
+    [Test]
+    public async Task SelectedDerived_UnsupportedAbstract_ConfigurationFailure_ExactlyOneCall_RuntimeType()
+    {
+        var callCount = 0;
+
+        var (execute, remaining) = CreateRealExecutorDelegate(
+            typeof(SelectableWithUnsupported),
+            onCall: (n, _) => callCount = n,
+            MakeResponse("""{"$type":"derived","Id":1,"Unsupported":{"Value":"test"}}""", 10, 20),
+            MakeResponse("""{"$type":"derived","Id":1,"Unsupported":{"Value":"x"}}"""));
+
+        var options = new StructuredOutputOptions { MaxCorrectionAttempts = 3 };
+        var result = await CorrectionOrchestrator.ExecuteAsync(DefaultRequest, options, execute);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.IsSuccess, Is.False);
+            Assert.That(result.Outcome, Is.EqualTo(AttemptOutcome.ConfigurationFailure));
+            Assert.That(result.Attempts, Has.Count.EqualTo(1));
+            Assert.That(callCount, Is.EqualTo(1));
+            Assert.That(remaining, Has.Count.EqualTo(1));
+        });
+    }
+
+    [Test]
+    public async Task SelectedDerived_NestedPolymorphicCorrected_Generic()
+    {
+        var callCount = 0;
+        ChatCompletionRequest? capturedOriginal = null;
+
+        var (execute, _) = CreateRealExecutorDelegate<SelectableWithCorrectable>(
+            onCall: (n, req) =>
+            {
+                callCount = n;
+                if (n == 1) capturedOriginal = req;
+            },
+            MakeResponse("""{"$type":"derived","Id":1,"Nested":{"Amount":42}}""", 15, 25),
+            MakeResponse("""{"$type":"derived","Id":1,"Nested":{"$type":"concrete","Amount":42}}""", 20, 30));
+
+        var options = new StructuredOutputOptions { MaxCorrectionAttempts = 1 };
+        var result = await CorrectionOrchestrator.ExecuteAsync(DefaultRequest, options, execute);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.IsSuccess, Is.True);
+            var derived = (DerivedWithNestedPolymorphic)result.Value!;
+            Assert.That(derived.Nested, Is.InstanceOf<ConcreteOrder>());
+            Assert.That(derived.Nested.Amount, Is.EqualTo(42));
+            Assert.That(result.Attempts, Has.Count.EqualTo(2));
+            Assert.That(result.Attempts[0].Outcome, Is.EqualTo(AttemptOutcome.BindingFailure));
+            Assert.That(result.Attempts[0].Diagnostics, Has.Count.GreaterThan(0));
+            Assert.That(result.Attempts[1].Outcome, Is.EqualTo(AttemptOutcome.Success));
+            Assert.That(callCount, Is.EqualTo(2));
+            Assert.That(result.PromptTokens, Is.EqualTo(35));
+            Assert.That(result.CompletionTokens, Is.EqualTo(55));
+        });
+
+        Assert.That(capturedOriginal!.Messages, Is.SameAs(DefaultRequest.Messages));
+    }
+
+    [Test]
+    public async Task SelectedDerived_NestedPolymorphicCorrected_RuntimeType()
+    {
+        var callCount = 0;
+        ChatCompletionRequest? capturedOriginal = null;
+
+        var (execute, _) = CreateRealExecutorDelegate(
+            typeof(SelectableWithCorrectable),
+            onCall: (n, req) =>
+            {
+                callCount = n;
+                if (n == 1) capturedOriginal = req;
+            },
+            MakeResponse("""{"$type":"derived","Id":1,"Nested":{"Amount":42}}""", 15, 25),
+            MakeResponse("""{"$type":"derived","Id":1,"Nested":{"$type":"concrete","Amount":42}}""", 20, 30));
+
+        var options = new StructuredOutputOptions { MaxCorrectionAttempts = 1 };
+        var result = await CorrectionOrchestrator.ExecuteAsync(DefaultRequest, options, execute);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.IsSuccess, Is.True);
+            var derived = (DerivedWithNestedPolymorphic)result.Value!;
+            Assert.That(derived.Nested, Is.InstanceOf<ConcreteOrder>());
+            Assert.That(derived.Nested.Amount, Is.EqualTo(42));
+            Assert.That(result.Attempts, Has.Count.EqualTo(2));
+            Assert.That(result.Attempts[0].Outcome, Is.EqualTo(AttemptOutcome.BindingFailure));
+            Assert.That(result.Attempts[1].Outcome, Is.EqualTo(AttemptOutcome.Success));
+            Assert.That(callCount, Is.EqualTo(2));
+            Assert.That(result.PromptTokens, Is.EqualTo(35));
+            Assert.That(result.CompletionTokens, Is.EqualTo(55));
+        });
+
+        Assert.That(capturedOriginal!.Messages, Is.SameAs(DefaultRequest.Messages));
+    }
+
+    // ── Defect 2: Repeated CLR Types ───────────────────────────────────
+
+    [Test]
+    public async Task ListOfEnvelopes_MissingSecondDiscriminator_CorrectedOnRetry()
+    {
+        var callCount = 0;
+        ChatCompletionRequest? capturedOriginal = null;
+
+        var (execute, _) = CreateRealExecutorDelegate<List<PolymorphicEnvelope>>(
+            onCall: (n, req) =>
+            {
+                callCount = n;
+                if (n == 1) capturedOriginal = req;
+            },
+            MakeResponse("""[{"Order":{"$type":"concrete","Amount":10}},{"Order":{"Amount":20}}]""", 15, 25),
+            MakeResponse("""[{"Order":{"$type":"concrete","Amount":10}},{"Order":{"$type":"concrete","Amount":20}}]""", 20, 30));
+
+        var options = new StructuredOutputOptions { MaxCorrectionAttempts = 1 };
+        var result = await CorrectionOrchestrator.ExecuteAsync(DefaultRequest, options, execute);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.IsSuccess, Is.True);
+            Assert.That(result.Value, Has.Count.EqualTo(2));
+            Assert.That(result.Value![0].Order, Is.InstanceOf<ConcreteOrder>());
+            Assert.That(result.Value[0].Order.Amount, Is.EqualTo(10));
+            Assert.That(result.Value[1].Order, Is.InstanceOf<ConcreteOrder>());
+            Assert.That(result.Value[1].Order.Amount, Is.EqualTo(20));
+            Assert.That(result.Attempts, Has.Count.EqualTo(2));
+            Assert.That(result.Attempts[0].Outcome, Is.EqualTo(AttemptOutcome.BindingFailure));
+            Assert.That(result.Attempts[0].Diagnostics, Has.Count.GreaterThan(0));
+            Assert.That(result.Attempts[1].Outcome, Is.EqualTo(AttemptOutcome.Success));
+            Assert.That(callCount, Is.EqualTo(2));
+            Assert.That(result.PromptTokens, Is.EqualTo(35));
+            Assert.That(result.CompletionTokens, Is.EqualTo(55));
+        });
+
+        Assert.That(capturedOriginal!.Messages, Is.SameAs(DefaultRequest.Messages));
+    }
+
+    [Test]
+    public async Task ListOfEnvelopes_MissingSecondDiscriminator_CorrectedOnRetry_RuntimeType()
+    {
+        var callCount = 0;
+        ChatCompletionRequest? capturedOriginal = null;
+
+        var (execute, _) = CreateRealExecutorDelegate(
+            typeof(List<PolymorphicEnvelope>),
+            onCall: (n, req) =>
+            {
+                callCount = n;
+                if (n == 1) capturedOriginal = req;
+            },
+            MakeResponse("""[{"Order":{"$type":"concrete","Amount":10}},{"Order":{"Amount":20}}]""", 15, 25),
+            MakeResponse("""[{"Order":{"$type":"concrete","Amount":10}},{"Order":{"$type":"concrete","Amount":20}}]""", 20, 30));
+
+        var options = new StructuredOutputOptions { MaxCorrectionAttempts = 1 };
+        var result = await CorrectionOrchestrator.ExecuteAsync(DefaultRequest, options, execute);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.IsSuccess, Is.True);
+            var list = (List<PolymorphicEnvelope>)result.Value!;
+            Assert.That(list, Has.Count.EqualTo(2));
+            Assert.That(list[0].Order, Is.InstanceOf<ConcreteOrder>());
+            Assert.That(list[0].Order.Amount, Is.EqualTo(10));
+            Assert.That(list[1].Order, Is.InstanceOf<ConcreteOrder>());
+            Assert.That(list[1].Order.Amount, Is.EqualTo(20));
+            Assert.That(result.Attempts, Has.Count.EqualTo(2));
+            Assert.That(result.Attempts[0].Outcome, Is.EqualTo(AttemptOutcome.BindingFailure));
+            Assert.That(result.Attempts[1].Outcome, Is.EqualTo(AttemptOutcome.Success));
+            Assert.That(callCount, Is.EqualTo(2));
+            Assert.That(result.PromptTokens, Is.EqualTo(35));
+            Assert.That(result.CompletionTokens, Is.EqualTo(55));
+        });
+
+        Assert.That(capturedOriginal!.Messages, Is.SameAs(DefaultRequest.Messages));
+    }
+
+    [Test]
+    public async Task RecursiveEnvelope_MissingDiscriminator_CorrectedOnRetry()
+    {
+        var callCount = 0;
+        ChatCompletionRequest? capturedOriginal = null;
+
+        var (execute, _) = CreateRealExecutorDelegate<RecursiveEnvelope>(
+            onCall: (n, req) =>
+            {
+                callCount = n;
+                if (n == 1) capturedOriginal = req;
+            },
+            MakeResponse("""{"Order":{"Amount":42},"Nested":null}""", 15, 25),
+            MakeResponse("""{"Order":{"$type":"concrete","Amount":42},"Nested":null}""", 20, 30));
+
+        var options = new StructuredOutputOptions { MaxCorrectionAttempts = 1 };
+        var result = await CorrectionOrchestrator.ExecuteAsync(DefaultRequest, options, execute);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.IsSuccess, Is.True);
+            Assert.That(result.Value!.Order, Is.InstanceOf<ConcreteOrder>());
+            Assert.That(result.Value.Order.Amount, Is.EqualTo(42));
+            Assert.That(result.Attempts, Has.Count.EqualTo(2));
+            Assert.That(result.Attempts[0].Outcome, Is.EqualTo(AttemptOutcome.BindingFailure));
+            Assert.That(result.Attempts[0].Diagnostics, Has.Count.GreaterThan(0));
+            Assert.That(result.Attempts[1].Outcome, Is.EqualTo(AttemptOutcome.Success));
+            Assert.That(callCount, Is.EqualTo(2));
+            Assert.That(result.PromptTokens, Is.EqualTo(35));
+            Assert.That(result.CompletionTokens, Is.EqualTo(55));
+        });
+
+        Assert.That(capturedOriginal!.Messages, Is.SameAs(DefaultRequest.Messages));
+    }
+
+    [Test]
+    public async Task ListOfEnvelopes_ZeroBudget_ReturnsBindingFailure_ExactlyOneCall()
+    {
+        var callCount = 0;
+
+        var (execute, _) = CreateRealExecutorDelegate<List<PolymorphicEnvelope>>(
+            onCall: (n, _) => callCount = n,
+            MakeResponse("""[{"Order":{"$type":"concrete","Amount":10}},{"Order":{"Amount":20}}]""", 10, 20));
+
+        var options = new StructuredOutputOptions { MaxCorrectionAttempts = 0 };
+        var result = await CorrectionOrchestrator.ExecuteAsync(DefaultRequest, options, execute);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.IsSuccess, Is.False);
+            Assert.That(result.Outcome, Is.EqualTo(AttemptOutcome.BindingFailure));
+            Assert.That(result.Attempts, Has.Count.EqualTo(1));
+            Assert.That(callCount, Is.EqualTo(1));
+        });
+    }
+
+    // ── Defect 3: Dictionary Values ────────────────────────────────────
+
+    [Test]
+    public async Task Dictionary_MissingDiscriminator_CorrectedOnRetry_Generic()
+    {
+        var callCount = 0;
+        ChatCompletionRequest? capturedOriginal = null;
+
+        var (execute, _) = CreateRealExecutorDelegate<Dictionary<string, PolymorphicTarget>>(
+            onCall: (n, req) =>
+            {
+                callCount = n;
+                if (n == 1) capturedOriginal = req;
+            },
+            MakeResponse("""{"key1":{"$type":"concrete","Amount":10},"key2":{"Amount":20}}""", 15, 25),
+            MakeResponse("""{"key1":{"$type":"concrete","Amount":10},"key2":{"$type":"concrete","Amount":20}}""", 20, 30));
+
+        var options = new StructuredOutputOptions { MaxCorrectionAttempts = 1 };
+        var result = await CorrectionOrchestrator.ExecuteAsync(DefaultRequest, options, execute);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.IsSuccess, Is.True);
+            Assert.That(result.Value, Has.Count.EqualTo(2));
+            Assert.That(result.Value!["key1"], Is.InstanceOf<ConcreteOrder>());
+            Assert.That(result.Value["key1"].Amount, Is.EqualTo(10));
+            Assert.That(result.Value["key2"], Is.InstanceOf<ConcreteOrder>());
+            Assert.That(result.Value["key2"].Amount, Is.EqualTo(20));
+            Assert.That(result.Attempts, Has.Count.EqualTo(2));
+            Assert.That(result.Attempts[0].Outcome, Is.EqualTo(AttemptOutcome.BindingFailure));
+            Assert.That(result.Attempts[0].Diagnostics, Has.Count.GreaterThan(0));
+            Assert.That(result.Attempts[1].Outcome, Is.EqualTo(AttemptOutcome.Success));
+            Assert.That(callCount, Is.EqualTo(2));
+            Assert.That(result.PromptTokens, Is.EqualTo(35));
+            Assert.That(result.CompletionTokens, Is.EqualTo(55));
+        });
+
+        Assert.That(capturedOriginal!.Messages, Is.SameAs(DefaultRequest.Messages));
+    }
+
+    [Test]
+    public async Task Dictionary_MissingDiscriminator_CorrectedOnRetry_RuntimeType()
+    {
+        var callCount = 0;
+        ChatCompletionRequest? capturedOriginal = null;
+
+        var (execute, _) = CreateRealExecutorDelegate(
+            typeof(Dictionary<string, PolymorphicTarget>),
+            onCall: (n, req) =>
+            {
+                callCount = n;
+                if (n == 1) capturedOriginal = req;
+            },
+            MakeResponse("""{"key1":{"$type":"concrete","Amount":10},"key2":{"Amount":20}}""", 15, 25),
+            MakeResponse("""{"key1":{"$type":"concrete","Amount":10},"key2":{"$type":"concrete","Amount":20}}""", 20, 30));
+
+        var options = new StructuredOutputOptions { MaxCorrectionAttempts = 1 };
+        var result = await CorrectionOrchestrator.ExecuteAsync(DefaultRequest, options, execute);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.IsSuccess, Is.True);
+            var dict = (Dictionary<string, PolymorphicTarget>)result.Value!;
+            Assert.That(dict, Has.Count.EqualTo(2));
+            Assert.That(dict["key1"], Is.InstanceOf<ConcreteOrder>());
+            Assert.That(dict["key1"].Amount, Is.EqualTo(10));
+            Assert.That(dict["key2"], Is.InstanceOf<ConcreteOrder>());
+            Assert.That(dict["key2"].Amount, Is.EqualTo(20));
+            Assert.That(result.Attempts, Has.Count.EqualTo(2));
+            Assert.That(result.Attempts[0].Outcome, Is.EqualTo(AttemptOutcome.BindingFailure));
+            Assert.That(result.Attempts[1].Outcome, Is.EqualTo(AttemptOutcome.Success));
+            Assert.That(callCount, Is.EqualTo(2));
+            Assert.That(result.PromptTokens, Is.EqualTo(35));
+            Assert.That(result.CompletionTokens, Is.EqualTo(55));
+        });
+
+        Assert.That(capturedOriginal!.Messages, Is.SameAs(DefaultRequest.Messages));
+    }
+
+    // ── Defect 4: Property Name Matching ───────────────────────────────
+
+    [Test]
+    public async Task CaseInsensitive_MissingDiscriminator_CorrectedOnRetry()
+    {
+        var callCount = 0;
+        ChatCompletionRequest? capturedOriginal = null;
+
+        var (execute, _) = CreateRealExecutorDelegate<PolymorphicEnvelope>(
+            onCall: (n, req) =>
+            {
+                callCount = n;
+                if (n == 1) capturedOriginal = req;
+            },
+            MakeResponse("""{"order":{"Amount":42}}""", 15, 25),
+            MakeResponse("""{"order":{"$type":"concrete","Amount":42}}""", 20, 30));
+
+        var options = new StructuredOutputOptions
+        {
+            MaxCorrectionAttempts = 1,
+            SerializerOptions = new JsonSerializerOptions { PropertyNameCaseInsensitive = true }
+        };
+        var result = await CorrectionOrchestrator.ExecuteAsync(DefaultRequest, options, execute);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.IsSuccess, Is.True);
+            Assert.That(result.Value!.Order, Is.InstanceOf<ConcreteOrder>());
+            Assert.That(result.Value.Order.Amount, Is.EqualTo(42));
+            Assert.That(result.Attempts, Has.Count.EqualTo(2));
+            Assert.That(result.Attempts[0].Outcome, Is.EqualTo(AttemptOutcome.BindingFailure));
+            Assert.That(result.Attempts[0].Diagnostics, Has.Count.GreaterThan(0));
+            Assert.That(result.Attempts[1].Outcome, Is.EqualTo(AttemptOutcome.Success));
+            Assert.That(callCount, Is.EqualTo(2));
+            Assert.That(result.PromptTokens, Is.EqualTo(35));
+            Assert.That(result.CompletionTokens, Is.EqualTo(55));
+        });
+
+        Assert.That(capturedOriginal!.Messages, Is.SameAs(DefaultRequest.Messages));
+    }
+
+    // ── Defect 5: Declared Collection Interfaces ───────────────────────
+
+    [Test]
+    public async Task IEnumerableRoot_MissingDiscriminator_CorrectedOnRetry_Generic()
+    {
+        var callCount = 0;
+        ChatCompletionRequest? capturedOriginal = null;
+
+        var (execute, _) = CreateRealExecutorDelegate<IEnumerable<PolymorphicTarget>>(
+            onCall: (n, req) =>
+            {
+                callCount = n;
+                if (n == 1) capturedOriginal = req;
+            },
+            MakeResponse("""[{"Amount":42}]""", 15, 25),
+            MakeResponse("""[{"$type":"concrete","Amount":42}]""", 20, 30));
+
+        var options = new StructuredOutputOptions { MaxCorrectionAttempts = 1 };
+        var result = await CorrectionOrchestrator.ExecuteAsync(DefaultRequest, options, execute);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.IsSuccess, Is.True);
+            var items = result.Value!.ToList();
+            Assert.That(items, Has.Count.EqualTo(1));
+            Assert.That(items[0], Is.InstanceOf<ConcreteOrder>());
+            Assert.That(items[0].Amount, Is.EqualTo(42));
+            Assert.That(result.Attempts, Has.Count.EqualTo(2));
+            Assert.That(result.Attempts[0].Outcome, Is.EqualTo(AttemptOutcome.BindingFailure));
+            Assert.That(result.Attempts[0].Diagnostics, Has.Count.GreaterThan(0));
+            Assert.That(result.Attempts[1].Outcome, Is.EqualTo(AttemptOutcome.Success));
+            Assert.That(callCount, Is.EqualTo(2));
+            Assert.That(result.PromptTokens, Is.EqualTo(35));
+            Assert.That(result.CompletionTokens, Is.EqualTo(55));
+        });
+
+        Assert.That(capturedOriginal!.Messages, Is.SameAs(DefaultRequest.Messages));
+    }
+
+    [Test]
+    public async Task IEnumerableRoot_MissingDiscriminator_CorrectedOnRetry_RuntimeType()
+    {
+        var callCount = 0;
+        ChatCompletionRequest? capturedOriginal = null;
+
+        var (execute, _) = CreateRealExecutorDelegate(
+            typeof(IEnumerable<PolymorphicTarget>),
+            onCall: (n, req) =>
+            {
+                callCount = n;
+                if (n == 1) capturedOriginal = req;
+            },
+            MakeResponse("""[{"Amount":42}]""", 15, 25),
+            MakeResponse("""[{"$type":"concrete","Amount":42}]""", 20, 30));
+
+        var options = new StructuredOutputOptions { MaxCorrectionAttempts = 1 };
+        var result = await CorrectionOrchestrator.ExecuteAsync(DefaultRequest, options, execute);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.IsSuccess, Is.True);
+            var items = ((IEnumerable<PolymorphicTarget>)result.Value!).ToList();
+            Assert.That(items, Has.Count.EqualTo(1));
+            Assert.That(items[0], Is.InstanceOf<ConcreteOrder>());
+            Assert.That(items[0].Amount, Is.EqualTo(42));
+            Assert.That(result.Attempts, Has.Count.EqualTo(2));
+            Assert.That(result.Attempts[0].Outcome, Is.EqualTo(AttemptOutcome.BindingFailure));
+            Assert.That(result.Attempts[1].Outcome, Is.EqualTo(AttemptOutcome.Success));
+            Assert.That(callCount, Is.EqualTo(2));
+            Assert.That(result.PromptTokens, Is.EqualTo(35));
+            Assert.That(result.CompletionTokens, Is.EqualTo(55));
+        });
+
+        Assert.That(capturedOriginal!.Messages, Is.SameAs(DefaultRequest.Messages));
+    }
+
+    [Test]
+    public async Task EnumerableEnvelope_MissingDiscriminator_CorrectedOnRetry_Generic()
+    {
+        var callCount = 0;
+        ChatCompletionRequest? capturedOriginal = null;
+
+        var (execute, _) = CreateRealExecutorDelegate<EnumerableEnvelope>(
+            onCall: (n, req) =>
+            {
+                callCount = n;
+                if (n == 1) capturedOriginal = req;
+            },
+            MakeResponse("""{"Items":[{"Amount":42}]}""", 15, 25),
+            MakeResponse("""{"Items":[{"$type":"concrete","Amount":42}]}""", 20, 30));
+
+        var options = new StructuredOutputOptions { MaxCorrectionAttempts = 1 };
+        var result = await CorrectionOrchestrator.ExecuteAsync(DefaultRequest, options, execute);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.IsSuccess, Is.True);
+            var items = result.Value!.Items.ToList();
+            Assert.That(items, Has.Count.EqualTo(1));
+            Assert.That(items[0], Is.InstanceOf<ConcreteOrder>());
+            Assert.That(items[0].Amount, Is.EqualTo(42));
+            Assert.That(result.Attempts, Has.Count.EqualTo(2));
+            Assert.That(result.Attempts[0].Outcome, Is.EqualTo(AttemptOutcome.BindingFailure));
+            Assert.That(result.Attempts[0].Diagnostics, Has.Count.GreaterThan(0));
+            Assert.That(result.Attempts[1].Outcome, Is.EqualTo(AttemptOutcome.Success));
+            Assert.That(callCount, Is.EqualTo(2));
+            Assert.That(result.PromptTokens, Is.EqualTo(35));
+            Assert.That(result.CompletionTokens, Is.EqualTo(55));
+        });
+
+        Assert.That(capturedOriginal!.Messages, Is.SameAs(DefaultRequest.Messages));
+    }
+
+    [Test]
+    public async Task EnumerableEnvelope_MissingDiscriminator_CorrectedOnRetry_RuntimeType()
+    {
+        var callCount = 0;
+        ChatCompletionRequest? capturedOriginal = null;
+
+        var (execute, _) = CreateRealExecutorDelegate(
+            typeof(EnumerableEnvelope),
+            onCall: (n, req) =>
+            {
+                callCount = n;
+                if (n == 1) capturedOriginal = req;
+            },
+            MakeResponse("""{"Items":[{"Amount":42}]}""", 15, 25),
+            MakeResponse("""{"Items":[{"$type":"concrete","Amount":42}]}""", 20, 30));
+
+        var options = new StructuredOutputOptions { MaxCorrectionAttempts = 1 };
+        var result = await CorrectionOrchestrator.ExecuteAsync(DefaultRequest, options, execute);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.IsSuccess, Is.True);
+            var envelope = (EnumerableEnvelope)result.Value!;
+            var items = envelope.Items.ToList();
+            Assert.That(items, Has.Count.EqualTo(1));
+            Assert.That(items[0], Is.InstanceOf<ConcreteOrder>());
+            Assert.That(items[0].Amount, Is.EqualTo(42));
+            Assert.That(result.Attempts, Has.Count.EqualTo(2));
+            Assert.That(result.Attempts[0].Outcome, Is.EqualTo(AttemptOutcome.BindingFailure));
+            Assert.That(result.Attempts[1].Outcome, Is.EqualTo(AttemptOutcome.Success));
+            Assert.That(callCount, Is.EqualTo(2));
+            Assert.That(result.PromptTokens, Is.EqualTo(35));
+            Assert.That(result.CompletionTokens, Is.EqualTo(55));
+        });
+
+        Assert.That(capturedOriginal!.Messages, Is.SameAs(DefaultRequest.Messages));
+    }
+
     // ── End-to-End Helpers ──────────────────────────────────────────────
 
     private static readonly EnforcementPlan RealExecutorPlan = new()
@@ -1036,5 +1563,45 @@ public sealed class CorrectionOrchestratorTests
     {
         public PolymorphicTarget Order { get; set; } = default!;
         public AbstractTarget Other { get; set; } = default!;
+    }
+
+    [JsonPolymorphic(TypeDiscriminatorPropertyName = "$type")]
+    [JsonDerivedType(typeof(DerivedWithAbstractMember), "derived")]
+    public abstract class SelectableWithUnsupported
+    {
+        public int Id { get; set; }
+    }
+
+    public sealed class DerivedWithAbstractMember : SelectableWithUnsupported
+    {
+        public AbstractTarget Unsupported { get; set; } = default!;
+    }
+
+    [JsonPolymorphic(TypeDiscriminatorPropertyName = "$type")]
+    [JsonDerivedType(typeof(DerivedWithNestedPolymorphic), "derived")]
+    public abstract class SelectableWithCorrectable
+    {
+        public int Id { get; set; }
+    }
+
+    public sealed class DerivedWithNestedPolymorphic : SelectableWithCorrectable
+    {
+        public PolymorphicTarget Nested { get; set; } = default!;
+    }
+
+    public sealed class RecursiveEnvelope
+    {
+        public PolymorphicTarget Order { get; set; } = default!;
+        public RecursiveEnvelope? Nested { get; set; }
+    }
+
+    public sealed class DictionaryEnvelope
+    {
+        public Dictionary<string, PolymorphicTarget> Items { get; set; } = default!;
+    }
+
+    public sealed class EnumerableEnvelope
+    {
+        public IEnumerable<PolymorphicTarget> Items { get; set; } = default!;
     }
 }

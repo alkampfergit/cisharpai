@@ -2014,6 +2014,364 @@ public class StructuredOutputAttemptExecutorTests
 
     #endregion
 
+    #region Classification defect regressions
+
+    [Test]
+    public async Task Generic_SelectedDerived_UnsupportedAbstract_ReturnsConfigurationFailure()
+    {
+        const string json = """{"$type":"derived","Id":1,"Unsupported":{"Value":"test"}}""";
+        ConfigureClientResponse(json);
+
+        var result = await _executor.ExecuteAsync<SelectableWithUnsupported>(
+            CreateRequest(), new StructuredOutputOptions());
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.IsSuccess, Is.False);
+            Assert.That(result.Outcome, Is.EqualTo(AttemptOutcome.ConfigurationFailure));
+            Assert.That(result.Attempts, Has.Count.EqualTo(1));
+            Assert.That(result.Attempts[0].Outcome, Is.EqualTo(AttemptOutcome.ConfigurationFailure));
+            Assert.That(result.Diagnostics, Has.Count.GreaterThan(0));
+            Assert.That(result.PromptTokens, Is.EqualTo(10));
+            Assert.That(result.CompletionTokens, Is.EqualTo(20));
+        });
+    }
+
+    [Test]
+    public async Task RuntimeType_SelectedDerived_UnsupportedAbstract_ReturnsConfigurationFailure()
+    {
+        const string json = """{"$type":"derived","Id":1,"Unsupported":{"Value":"test"}}""";
+        ConfigureClientResponse(json);
+
+        var result = await _executor.ExecuteAsync(
+            CreateRequest(), typeof(SelectableWithUnsupported),
+            new StructuredOutputOptions());
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.IsSuccess, Is.False);
+            Assert.That(result.Outcome, Is.EqualTo(AttemptOutcome.ConfigurationFailure));
+            Assert.That(result.Attempts, Has.Count.EqualTo(1));
+            Assert.That(result.Attempts[0].Outcome, Is.EqualTo(AttemptOutcome.ConfigurationFailure));
+            Assert.That(result.Diagnostics, Has.Count.GreaterThan(0));
+        });
+    }
+
+    [Test]
+    public async Task Generic_SelectedDerived_NestedPolymorphicMissing_ReturnsBindingFailure()
+    {
+        const string json = """{"$type":"derived","Id":1,"Nested":{"Amount":42}}""";
+        ConfigureClientResponse(json);
+
+        var result = await _executor.ExecuteAsync<SelectableWithCorrectable>(
+            CreateRequest(), new StructuredOutputOptions());
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.IsSuccess, Is.False);
+            Assert.That(result.Outcome, Is.EqualTo(AttemptOutcome.BindingFailure));
+            Assert.That(result.Attempts, Has.Count.EqualTo(1));
+            Assert.That(result.Attempts[0].Outcome, Is.EqualTo(AttemptOutcome.BindingFailure));
+            Assert.That(result.Diagnostics, Has.Count.GreaterThan(0));
+            Assert.That(result.PromptTokens, Is.EqualTo(10));
+            Assert.That(result.CompletionTokens, Is.EqualTo(20));
+        });
+    }
+
+    [Test]
+    public async Task RuntimeType_SelectedDerived_NestedPolymorphicMissing_ReturnsBindingFailure()
+    {
+        const string json = """{"$type":"derived","Id":1,"Nested":{"Amount":42}}""";
+        ConfigureClientResponse(json);
+
+        var result = await _executor.ExecuteAsync(
+            CreateRequest(), typeof(SelectableWithCorrectable),
+            new StructuredOutputOptions());
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.IsSuccess, Is.False);
+            Assert.That(result.Outcome, Is.EqualTo(AttemptOutcome.BindingFailure));
+            Assert.That(result.Attempts, Has.Count.EqualTo(1));
+            Assert.That(result.Attempts[0].Outcome, Is.EqualTo(AttemptOutcome.BindingFailure));
+            Assert.That(result.Diagnostics, Has.Count.GreaterThan(0));
+        });
+    }
+
+    [Test]
+    public async Task Generic_SelectedDerived_NestedPolymorphicPresent_ReturnsSuccess()
+    {
+        const string json = """{"$type":"derived","Id":1,"Nested":{"$type":"concrete","Amount":42}}""";
+        ConfigureClientResponse(json);
+
+        var result = await _executor.ExecuteAsync<SelectableWithCorrectable>(
+            CreateRequest(), new StructuredOutputOptions());
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.IsSuccess, Is.True);
+            Assert.That(result.Outcome, Is.EqualTo(AttemptOutcome.Success));
+            var derived = (DerivedWithNestedPolymorphic)result.Value!;
+            Assert.That(derived.Id, Is.EqualTo(1));
+            Assert.That(derived.Nested, Is.InstanceOf<ConcreteOrder>());
+            Assert.That(derived.Nested.Amount, Is.EqualTo(42));
+        });
+    }
+
+    [Test]
+    public async Task Generic_ListOfEnvelopes_ValidFirstMissingSecond_ReturnsBindingFailure()
+    {
+        const string json = """[{"Order":{"$type":"concrete","Amount":10}},{"Order":{"Amount":20}}]""";
+        ConfigureClientResponse(json);
+
+        var result = await _executor.ExecuteAsync<List<PolymorphicEnvelope>>(
+            CreateRequest(), new StructuredOutputOptions());
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.IsSuccess, Is.False);
+            Assert.That(result.Outcome, Is.EqualTo(AttemptOutcome.BindingFailure));
+            Assert.That(result.Attempts, Has.Count.EqualTo(1));
+            Assert.That(result.Attempts[0].Outcome, Is.EqualTo(AttemptOutcome.BindingFailure));
+            Assert.That(result.Diagnostics, Has.Count.GreaterThan(0));
+        });
+    }
+
+    [Test]
+    public async Task RuntimeType_ListOfEnvelopes_ValidFirstMissingSecond_ReturnsBindingFailure()
+    {
+        const string json = """[{"Order":{"$type":"concrete","Amount":10}},{"Order":{"Amount":20}}]""";
+        ConfigureClientResponse(json);
+
+        var result = await _executor.ExecuteAsync(
+            CreateRequest(), typeof(List<PolymorphicEnvelope>),
+            new StructuredOutputOptions());
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.IsSuccess, Is.False);
+            Assert.That(result.Outcome, Is.EqualTo(AttemptOutcome.BindingFailure));
+            Assert.That(result.Attempts, Has.Count.EqualTo(1));
+            Assert.That(result.Attempts[0].Outcome, Is.EqualTo(AttemptOutcome.BindingFailure));
+            Assert.That(result.Diagnostics, Has.Count.GreaterThan(0));
+        });
+    }
+
+    [Test]
+    public async Task Generic_RecursiveEnvelope_MissingDiscriminator_ReturnsBindingFailure()
+    {
+        const string json = """{"Order":{"Amount":42},"Nested":null}""";
+        ConfigureClientResponse(json);
+
+        var result = await _executor.ExecuteAsync<RecursiveEnvelope>(
+            CreateRequest(), new StructuredOutputOptions());
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.IsSuccess, Is.False);
+            Assert.That(result.Outcome, Is.EqualTo(AttemptOutcome.BindingFailure));
+            Assert.That(result.Attempts, Has.Count.EqualTo(1));
+            Assert.That(result.Attempts[0].Outcome, Is.EqualTo(AttemptOutcome.BindingFailure));
+            Assert.That(result.Diagnostics, Has.Count.GreaterThan(0));
+        });
+    }
+
+    [Test]
+    public async Task Generic_RecursiveEnvelope_NestedMissingDiscriminator_ReturnsBindingFailure()
+    {
+        const string json = """{"Order":{"$type":"concrete","Amount":10},"Nested":{"Order":{"Amount":20},"Nested":null}}""";
+        ConfigureClientResponse(json);
+
+        var result = await _executor.ExecuteAsync<RecursiveEnvelope>(
+            CreateRequest(), new StructuredOutputOptions());
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.IsSuccess, Is.False);
+            Assert.That(result.Outcome, Is.EqualTo(AttemptOutcome.BindingFailure));
+            Assert.That(result.Attempts, Has.Count.EqualTo(1));
+            Assert.That(result.Attempts[0].Outcome, Is.EqualTo(AttemptOutcome.BindingFailure));
+        });
+    }
+
+    [Test]
+    public async Task Generic_Dictionary_ValidFirstMissingSecond_ReturnsBindingFailure()
+    {
+        const string json = """{"key1":{"$type":"concrete","Amount":10},"key2":{"Amount":20}}""";
+        ConfigureClientResponse(json);
+
+        var result = await _executor.ExecuteAsync<Dictionary<string, PolymorphicTarget>>(
+            CreateRequest(), new StructuredOutputOptions());
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.IsSuccess, Is.False);
+            Assert.That(result.Outcome, Is.EqualTo(AttemptOutcome.BindingFailure));
+            Assert.That(result.Attempts, Has.Count.EqualTo(1));
+            Assert.That(result.Attempts[0].Outcome, Is.EqualTo(AttemptOutcome.BindingFailure));
+            Assert.That(result.Diagnostics, Has.Count.GreaterThan(0));
+        });
+    }
+
+    [Test]
+    public async Task RuntimeType_Dictionary_ValidFirstMissingSecond_ReturnsBindingFailure()
+    {
+        const string json = """{"key1":{"$type":"concrete","Amount":10},"key2":{"Amount":20}}""";
+        ConfigureClientResponse(json);
+
+        var result = await _executor.ExecuteAsync(
+            CreateRequest(), typeof(Dictionary<string, PolymorphicTarget>),
+            new StructuredOutputOptions());
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.IsSuccess, Is.False);
+            Assert.That(result.Outcome, Is.EqualTo(AttemptOutcome.BindingFailure));
+            Assert.That(result.Attempts, Has.Count.EqualTo(1));
+            Assert.That(result.Attempts[0].Outcome, Is.EqualTo(AttemptOutcome.BindingFailure));
+            Assert.That(result.Diagnostics, Has.Count.GreaterThan(0));
+        });
+    }
+
+    [Test]
+    public async Task Generic_Dictionary_AllValid_ReturnsSuccess()
+    {
+        const string json = """{"key1":{"$type":"concrete","Amount":10},"key2":{"$type":"concrete","Amount":20}}""";
+        ConfigureClientResponse(json);
+
+        var result = await _executor.ExecuteAsync<Dictionary<string, PolymorphicTarget>>(
+            CreateRequest(), new StructuredOutputOptions());
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.IsSuccess, Is.True);
+            Assert.That(result.Value, Has.Count.EqualTo(2));
+            Assert.That(result.Value!["key1"], Is.InstanceOf<ConcreteOrder>());
+            Assert.That(result.Value["key1"].Amount, Is.EqualTo(10));
+            Assert.That(result.Value["key2"], Is.InstanceOf<ConcreteOrder>());
+            Assert.That(result.Value["key2"].Amount, Is.EqualTo(20));
+        });
+    }
+
+    [Test]
+    public async Task Generic_CaseInsensitive_MissingDiscriminator_ReturnsBindingFailure()
+    {
+        const string json = """{"order":{"Amount":42}}""";
+        ConfigureClientResponse(json);
+
+        var result = await _executor.ExecuteAsync<PolymorphicEnvelope>(
+            CreateRequest(),
+            new StructuredOutputOptions
+            {
+                SerializerOptions = new JsonSerializerOptions { PropertyNameCaseInsensitive = true }
+            });
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.IsSuccess, Is.False);
+            Assert.That(result.Outcome, Is.EqualTo(AttemptOutcome.BindingFailure));
+            Assert.That(result.Attempts, Has.Count.EqualTo(1));
+            Assert.That(result.Attempts[0].Outcome, Is.EqualTo(AttemptOutcome.BindingFailure));
+            Assert.That(result.Diagnostics, Has.Count.GreaterThan(0));
+        });
+    }
+
+    [Test]
+    public async Task Generic_CaseSensitive_LowercaseProperty_ReturnsSuccess()
+    {
+        const string json = """{"order":{"Amount":42}}""";
+        ConfigureClientResponse(json);
+
+        var result = await _executor.ExecuteAsync<PolymorphicEnvelope>(
+            CreateRequest(), new StructuredOutputOptions());
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.IsSuccess, Is.True);
+            Assert.That(result.Value!.Order, Is.Null);
+        });
+    }
+
+    [Test]
+    public async Task Generic_IEnumerableRoot_MissingDiscriminator_ReturnsBindingFailure()
+    {
+        const string json = """[{"Amount":42}]""";
+        ConfigureClientResponse(json);
+
+        var result = await _executor.ExecuteAsync<IEnumerable<PolymorphicTarget>>(
+            CreateRequest(), new StructuredOutputOptions());
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.IsSuccess, Is.False);
+            Assert.That(result.Outcome, Is.EqualTo(AttemptOutcome.BindingFailure));
+            Assert.That(result.Attempts, Has.Count.EqualTo(1));
+            Assert.That(result.Attempts[0].Outcome, Is.EqualTo(AttemptOutcome.BindingFailure));
+            Assert.That(result.Diagnostics, Has.Count.GreaterThan(0));
+        });
+    }
+
+    [Test]
+    public async Task RuntimeType_IEnumerableRoot_MissingDiscriminator_ReturnsBindingFailure()
+    {
+        const string json = """[{"Amount":42}]""";
+        ConfigureClientResponse(json);
+
+        var result = await _executor.ExecuteAsync(
+            CreateRequest(), typeof(IEnumerable<PolymorphicTarget>),
+            new StructuredOutputOptions());
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.IsSuccess, Is.False);
+            Assert.That(result.Outcome, Is.EqualTo(AttemptOutcome.BindingFailure));
+            Assert.That(result.Attempts, Has.Count.EqualTo(1));
+            Assert.That(result.Attempts[0].Outcome, Is.EqualTo(AttemptOutcome.BindingFailure));
+            Assert.That(result.Diagnostics, Has.Count.GreaterThan(0));
+        });
+    }
+
+    [Test]
+    public async Task Generic_EnumerableEnvelope_MissingDiscriminator_ReturnsBindingFailure()
+    {
+        const string json = """{"Items":[{"Amount":42}]}""";
+        ConfigureClientResponse(json);
+
+        var result = await _executor.ExecuteAsync<EnumerableEnvelope>(
+            CreateRequest(), new StructuredOutputOptions());
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.IsSuccess, Is.False);
+            Assert.That(result.Outcome, Is.EqualTo(AttemptOutcome.BindingFailure));
+            Assert.That(result.Attempts, Has.Count.EqualTo(1));
+            Assert.That(result.Attempts[0].Outcome, Is.EqualTo(AttemptOutcome.BindingFailure));
+            Assert.That(result.Diagnostics, Has.Count.GreaterThan(0));
+        });
+    }
+
+    [Test]
+    public async Task RuntimeType_EnumerableEnvelope_MissingDiscriminator_ReturnsBindingFailure()
+    {
+        const string json = """{"Items":[{"Amount":42}]}""";
+        ConfigureClientResponse(json);
+
+        var result = await _executor.ExecuteAsync(
+            CreateRequest(), typeof(EnumerableEnvelope),
+            new StructuredOutputOptions());
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.IsSuccess, Is.False);
+            Assert.That(result.Outcome, Is.EqualTo(AttemptOutcome.BindingFailure));
+            Assert.That(result.Attempts, Has.Count.EqualTo(1));
+            Assert.That(result.Attempts[0].Outcome, Is.EqualTo(AttemptOutcome.BindingFailure));
+            Assert.That(result.Diagnostics, Has.Count.GreaterThan(0));
+        });
+    }
+
+    #endregion
+
     #region Helpers
 
     private static ChatCompletionRequest CreateRequest() =>
@@ -2087,6 +2445,46 @@ public class StructuredOutputAttemptExecutorTests
     {
         public PolymorphicTarget Order { get; set; } = default!;
         public AbstractTarget Other { get; set; } = default!;
+    }
+
+    [JsonPolymorphic(TypeDiscriminatorPropertyName = "$type")]
+    [JsonDerivedType(typeof(DerivedWithAbstractMember), "derived")]
+    public abstract class SelectableWithUnsupported
+    {
+        public int Id { get; set; }
+    }
+
+    public sealed class DerivedWithAbstractMember : SelectableWithUnsupported
+    {
+        public AbstractTarget Unsupported { get; set; } = default!;
+    }
+
+    [JsonPolymorphic(TypeDiscriminatorPropertyName = "$type")]
+    [JsonDerivedType(typeof(DerivedWithNestedPolymorphic), "derived")]
+    public abstract class SelectableWithCorrectable
+    {
+        public int Id { get; set; }
+    }
+
+    public sealed class DerivedWithNestedPolymorphic : SelectableWithCorrectable
+    {
+        public PolymorphicTarget Nested { get; set; } = default!;
+    }
+
+    public sealed class RecursiveEnvelope
+    {
+        public PolymorphicTarget Order { get; set; } = default!;
+        public RecursiveEnvelope? Nested { get; set; }
+    }
+
+    public sealed class DictionaryEnvelope
+    {
+        public Dictionary<string, PolymorphicTarget> Items { get; set; } = default!;
+    }
+
+    public sealed class EnumerableEnvelope
+    {
+        public IEnumerable<PolymorphicTarget> Items { get; set; } = default!;
     }
 
     #endregion
