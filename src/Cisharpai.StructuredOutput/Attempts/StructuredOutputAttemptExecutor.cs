@@ -20,22 +20,19 @@ public sealed class StructuredOutputAttemptExecutor
     private readonly ISchemaAdapter _adapter;
     private readonly IOutputValidator _validator;
     private readonly IEnforcementPlanResolver _planResolver;
-    private readonly string? _declaredModelIdentifier;
 
     public StructuredOutputAttemptExecutor(
         IChatCompletionClient client,
         ISchemaGenerator generator,
         ISchemaAdapter adapter,
         IOutputValidator validator,
-        IEnforcementPlanResolver planResolver,
-        string? declaredModelIdentifier = null)
+        IEnforcementPlanResolver planResolver)
     {
         _client = client ?? throw new ArgumentNullException(nameof(client));
         _generator = generator ?? throw new ArgumentNullException(nameof(generator));
         _adapter = adapter ?? throw new ArgumentNullException(nameof(adapter));
         _validator = validator ?? throw new ArgumentNullException(nameof(validator));
         _planResolver = planResolver ?? throw new ArgumentNullException(nameof(planResolver));
-        _declaredModelIdentifier = declaredModelIdentifier;
     }
 
     public async Task<StructuredOutputResult<T>> ExecuteAsync<T>(
@@ -49,17 +46,11 @@ public sealed class StructuredOutputAttemptExecutor
             ? new JsonSerializerOptions(callerOptions)
             : JsonSerializerOptions.Default;
         var canonicalSchema = GenerateSchema(typeof(T), options, serializerOptions);
-        var (plan, adaptationResult) = ResolvePlan(options.Enforcement, canonicalSchema);
+        var effectiveTarget = ExtractEffectiveModel(request);
+        var (plan, adaptationResult) = ResolvePlan(options.Enforcement, canonicalSchema, effectiveTarget);
 
         if (!plan.IsSupported)
             return PreflightRejection<T>(plan, adaptationResult.Issues);
-
-        var (boundPlan, modelRejection) = ValidateModelBinding(request, plan, adaptationResult);
-        if (modelRejection is not null)
-            return PreflightRejection<T>(
-                boundPlan with { IsSupported = false, RejectionReason = modelRejection },
-                adaptationResult.Issues);
-        plan = boundPlan;
 
         var dispatchRejection = ValidateDispatchCapability(plan);
         if (dispatchRejection is not null)
@@ -101,17 +92,11 @@ public sealed class StructuredOutputAttemptExecutor
             ? new JsonSerializerOptions(callerOptions)
             : JsonSerializerOptions.Default;
         var canonicalSchema = GenerateSchema(targetType, options, serializerOptions);
-        var (plan, adaptationResult) = ResolvePlan(options.Enforcement, canonicalSchema);
+        var effectiveTarget = ExtractEffectiveModel(request);
+        var (plan, adaptationResult) = ResolvePlan(options.Enforcement, canonicalSchema, effectiveTarget);
 
         if (!plan.IsSupported)
             return PreflightRejection<object>(plan, adaptationResult.Issues);
-
-        var (boundPlan, modelRejection) = ValidateModelBinding(request, plan, adaptationResult);
-        if (modelRejection is not null)
-            return PreflightRejection<object>(
-                boundPlan with { IsSupported = false, RejectionReason = modelRejection },
-                adaptationResult.Issues);
-        plan = boundPlan;
 
         var dispatchRejection = ValidateDispatchCapability(plan);
         if (dispatchRejection is not null)
@@ -150,18 +135,12 @@ public sealed class StructuredOutputAttemptExecutor
         ct.ThrowIfCancellationRequested();
 
         var schemaSnapshot = explicitSchema.DeepClone();
-        var (plan, adaptationResult) = ResolvePlan(options.Enforcement, schemaSnapshot);
+        var effectiveTarget = ExtractEffectiveModel(request);
+        var (plan, adaptationResult) = ResolvePlan(options.Enforcement, schemaSnapshot, effectiveTarget);
         plan = plan with { LibraryDeserializes = false };
 
         if (!plan.IsSupported)
             return PreflightRejection<JsonElement>(plan, adaptationResult.Issues);
-
-        var (boundPlan, modelRejection) = ValidateModelBinding(request, plan, adaptationResult);
-        if (modelRejection is not null)
-            return PreflightRejection<JsonElement>(
-                boundPlan with { IsSupported = false, RejectionReason = modelRejection },
-                adaptationResult.Issues);
-        plan = boundPlan;
 
         var dispatchRejection = ValidateDispatchCapability(plan);
         if (dispatchRejection is not null)
@@ -206,14 +185,14 @@ public sealed class StructuredOutputAttemptExecutor
     }
 
     private (EnforcementPlan Plan, SchemaAdaptationResult AdaptationResult) ResolvePlan(
-        SchemaEnforcement requestedMode, JsonNode canonicalSchema)
+        SchemaEnforcement requestedMode, JsonNode canonicalSchema, string? effectiveTarget)
     {
         var adaptationResult = _adapter.Adapt(canonicalSchema, new EnforcementPlan
         {
             RequestedMode = requestedMode,
             EffectiveMode = requestedMode
         });
-        var plan = _planResolver.Resolve(requestedMode, adaptationResult);
+        var plan = _planResolver.Resolve(requestedMode, adaptationResult, effectiveTarget);
         return (plan, adaptationResult);
     }
 
@@ -280,41 +259,7 @@ public sealed class StructuredOutputAttemptExecutor
         obj.EnumerateObject().Any(p =>
             string.Equals(p.Name, "format", StringComparison.OrdinalIgnoreCase));
 
-    private (EnforcementPlan plan, string? rejectionReason) ValidateModelBinding(
-        ChatCompletionRequest request,
-        EnforcementPlan plan,
-        SchemaAdaptationResult adaptationResult)
-    {
-        if (!plan.ProviderEnforcesSchema || _declaredModelIdentifier is null)
-            return (plan, null);
-
-        var effectiveModel = ExtractEffectiveModel(request);
-        if (effectiveModel is null)
-            return (plan, null);
-
-        if (string.Equals(effectiveModel, _declaredModelIdentifier, StringComparison.OrdinalIgnoreCase))
-            return (plan, null);
-
-        if (plan.RequestedMode == SchemaEnforcement.Strict)
-            return (plan, $"Request model '{effectiveModel}' does not match declared profile model '{_declaredModelIdentifier}'; native strict enforcement cannot be verified for the target model");
-
-        if (plan.RequestedMode == SchemaEnforcement.Auto)
-        {
-            var jsonModePlan = _planResolver.Resolve(SchemaEnforcement.JsonMode, adaptationResult);
-            if (jsonModePlan.IsSupported)
-                return (jsonModePlan with { RequestedMode = SchemaEnforcement.Auto }, null);
-
-            var promptPlan = _planResolver.Resolve(SchemaEnforcement.Prompt, adaptationResult);
-            if (promptPlan.IsSupported)
-                return (promptPlan with { RequestedMode = SchemaEnforcement.Auto }, null);
-
-            return (plan, $"Auto mode cannot select native strict enforcement for model '{effectiveModel}' (profile declared for '{_declaredModelIdentifier}') and no non-native fallback qualifies");
-        }
-
-        return (plan, $"Request model '{effectiveModel}' does not match declared profile model '{_declaredModelIdentifier}'; native enforcement cannot be verified");
-    }
-
-    private static string? ExtractEffectiveModel(ChatCompletionRequest request)
+    internal static string? ExtractEffectiveModel(ChatCompletionRequest request)
     {
         if (request.ExtraParameters is { ValueKind: JsonValueKind.Object } extras)
         {

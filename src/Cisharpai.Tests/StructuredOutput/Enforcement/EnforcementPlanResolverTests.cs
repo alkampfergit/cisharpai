@@ -836,4 +836,239 @@ public class EnforcementPlanResolverTests
     }
 
     #endregion
+
+    #region Model binding — effectiveTarget vs DeclaredModelIdentifier
+
+    [Test]
+    public void Strict_ModelMatch_Succeeds()
+    {
+        var profile = new SchemaCapabilityProfile
+        {
+            SupportsNativeStrict = true,
+            DeclaredModelIdentifier = "gpt-4o"
+        };
+        var resolver = new EnforcementPlanResolver(profile, CreateJsonFeature());
+
+        var plan = resolver.Resolve(SchemaEnforcement.Strict, CompatibleAdaptation, "gpt-4o");
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(plan.IsSupported, Is.True);
+            Assert.That(plan.EffectiveMode, Is.EqualTo(SchemaEnforcement.Strict));
+            Assert.That(plan.ProviderEnforcesSchema, Is.True);
+        });
+    }
+
+    [Test]
+    public void Strict_ModelMismatch_Rejects()
+    {
+        var profile = new SchemaCapabilityProfile
+        {
+            SupportsNativeStrict = true,
+            DeclaredModelIdentifier = "gpt-4o"
+        };
+        var resolver = new EnforcementPlanResolver(profile, CreateJsonFeature());
+
+        var plan = resolver.Resolve(SchemaEnforcement.Strict, CompatibleAdaptation, "gpt-3.5-turbo");
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(plan.IsSupported, Is.False);
+            Assert.That(plan.RejectionReason, Does.Contain("gpt-3.5-turbo"));
+            Assert.That(plan.RejectionReason, Does.Contain("gpt-4o"));
+            Assert.That(plan.RejectionReason, Does.Contain("does not match"));
+        });
+    }
+
+    [Test]
+    public void Strict_ModelMismatch_CaseInsensitive_Succeeds()
+    {
+        var profile = new SchemaCapabilityProfile
+        {
+            SupportsNativeStrict = true,
+            DeclaredModelIdentifier = "gpt-4o"
+        };
+        var resolver = new EnforcementPlanResolver(profile, CreateJsonFeature());
+
+        var plan = resolver.Resolve(SchemaEnforcement.Strict, CompatibleAdaptation, "GPT-4O");
+
+        Assert.That(plan.IsSupported, Is.True);
+    }
+
+    [Test]
+    public void Strict_NullDeclaredModel_NoBindingCheck_Succeeds()
+    {
+        var profile = new SchemaCapabilityProfile
+        {
+            SupportsNativeStrict = true,
+            DeclaredModelIdentifier = null
+        };
+        var resolver = new EnforcementPlanResolver(profile, CreateJsonFeature());
+
+        var plan = resolver.Resolve(SchemaEnforcement.Strict, CompatibleAdaptation, "any-model");
+
+        Assert.That(plan.IsSupported, Is.True,
+            "Null DeclaredModelIdentifier means backward compatible — no binding check");
+    }
+
+    [Test]
+    public void Strict_NullEffectiveTarget_AssumedMatch_Succeeds()
+    {
+        var profile = new SchemaCapabilityProfile
+        {
+            SupportsNativeStrict = true,
+            DeclaredModelIdentifier = "gpt-4o"
+        };
+        var resolver = new EnforcementPlanResolver(profile, CreateJsonFeature());
+
+        var plan = resolver.Resolve(SchemaEnforcement.Strict, CompatibleAdaptation, null);
+
+        Assert.That(plan.IsSupported, Is.True,
+            "Null effective target means client default — assumed to match declared profile");
+    }
+
+    [Test]
+    public void Auto_ModelMismatch_ExcludesStrict_FallsToJsonMode()
+    {
+        var profile = new SchemaCapabilityProfile
+        {
+            SupportsNativeStrict = true,
+            DeclaredModelIdentifier = "gpt-4o"
+        };
+        var resolver = new EnforcementPlanResolver(profile, CreateJsonFeature());
+
+        var plan = resolver.Resolve(SchemaEnforcement.Auto, CompatibleAdaptation, "gpt-3.5-turbo");
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(plan.IsSupported, Is.True);
+            Assert.That(plan.RequestedMode, Is.EqualTo(SchemaEnforcement.Auto));
+            Assert.That(plan.EffectiveMode, Is.EqualTo(SchemaEnforcement.JsonMode));
+            Assert.That(plan.ProviderEnforcesSchema, Is.False);
+        });
+    }
+
+    [Test]
+    public void Auto_ModelMismatch_NoJsonFeature_FallsToPrompt()
+    {
+        var profile = new SchemaCapabilityProfile
+        {
+            SupportsNativeStrict = true,
+            DeclaredModelIdentifier = "gpt-4o"
+        };
+        var resolver = new EnforcementPlanResolver(profile, jsonOutputFeature: null);
+
+        var plan = resolver.Resolve(SchemaEnforcement.Auto, CompatibleAdaptation, "gpt-3.5-turbo");
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(plan.IsSupported, Is.True);
+            Assert.That(plan.RequestedMode, Is.EqualTo(SchemaEnforcement.Auto));
+            Assert.That(plan.EffectiveMode, Is.EqualTo(SchemaEnforcement.Prompt));
+            Assert.That(plan.ProviderEnforcesSchema, Is.False);
+        });
+    }
+
+    [Test]
+    public void Auto_StrictOnlyPermitted_ModelMismatch_RejectsWithZeroCalls()
+    {
+        var profile = new SchemaCapabilityProfile
+        {
+            SupportsNativeStrict = true,
+            DeclaredModelIdentifier = "gpt-4o"
+        };
+        var permitted = new HashSet<SchemaEnforcement> { SchemaEnforcement.Strict };
+        var resolver = new EnforcementPlanResolver(profile, CreateJsonFeature(), permitted);
+
+        var plan = resolver.Resolve(SchemaEnforcement.Auto, CompatibleAdaptation, "gpt-3.5-turbo");
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(plan.IsSupported, Is.False,
+                "Only Strict is permitted but model mismatches — zero calls");
+            Assert.That(plan.RejectionReason, Does.Contain("No permitted enforcement path"));
+        });
+    }
+
+    [Test]
+    public void Auto_StrictAndPromptPermitted_ModelMismatch_SelectsPrompt_EvenWithJsonAvailable()
+    {
+        var profile = new SchemaCapabilityProfile
+        {
+            SupportsNativeStrict = true,
+            DeclaredModelIdentifier = "gpt-4o"
+        };
+        var permitted = new HashSet<SchemaEnforcement>
+        {
+            SchemaEnforcement.Strict,
+            SchemaEnforcement.Prompt
+        };
+        var resolver = new EnforcementPlanResolver(profile, CreateJsonFeature(), permitted);
+
+        var plan = resolver.Resolve(SchemaEnforcement.Auto, CompatibleAdaptation, "gpt-3.5-turbo");
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(plan.IsSupported, Is.True);
+            Assert.That(plan.RequestedMode, Is.EqualTo(SchemaEnforcement.Auto));
+            Assert.That(plan.EffectiveMode, Is.EqualTo(SchemaEnforcement.Prompt),
+                "Strict excluded by model mismatch; JsonMode not permitted; Prompt is the fallback");
+            Assert.That(plan.ProviderEnforcesSchema, Is.False);
+        });
+    }
+
+    [Test]
+    public void Auto_ModelMatch_SelectsStrict()
+    {
+        var profile = new SchemaCapabilityProfile
+        {
+            SupportsNativeStrict = true,
+            DeclaredModelIdentifier = "gpt-4o"
+        };
+        var resolver = new EnforcementPlanResolver(profile, CreateJsonFeature());
+
+        var plan = resolver.Resolve(SchemaEnforcement.Auto, CompatibleAdaptation, "gpt-4o");
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(plan.IsSupported, Is.True);
+            Assert.That(plan.RequestedMode, Is.EqualTo(SchemaEnforcement.Auto));
+            Assert.That(plan.EffectiveMode, Is.EqualTo(SchemaEnforcement.Strict));
+            Assert.That(plan.ProviderEnforcesSchema, Is.True);
+        });
+    }
+
+    [Test]
+    public void JsonMode_ModelMismatch_NoBindingCheck_Succeeds()
+    {
+        var profile = new SchemaCapabilityProfile
+        {
+            SupportsNativeStrict = true,
+            DeclaredModelIdentifier = "gpt-4o"
+        };
+        var resolver = new EnforcementPlanResolver(profile, CreateJsonFeature());
+
+        var plan = resolver.Resolve(SchemaEnforcement.JsonMode, CompatibleAdaptation, "gpt-3.5-turbo");
+
+        Assert.That(plan.IsSupported, Is.True,
+            "JsonMode never claims native enforcement — model binding is irrelevant");
+    }
+
+    [Test]
+    public void Prompt_ModelMismatch_NoBindingCheck_Succeeds()
+    {
+        var profile = new SchemaCapabilityProfile
+        {
+            SupportsNativeStrict = true,
+            DeclaredModelIdentifier = "gpt-4o"
+        };
+        var resolver = new EnforcementPlanResolver(profile, jsonOutputFeature: null);
+
+        var plan = resolver.Resolve(SchemaEnforcement.Prompt, CompatibleAdaptation, "gpt-3.5-turbo");
+
+        Assert.That(plan.IsSupported, Is.True,
+            "Prompt never claims native enforcement — model binding is irrelevant");
+    }
+
+    #endregion
 }

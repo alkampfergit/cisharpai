@@ -54,9 +54,11 @@ public sealed record SchemaCapabilityProfile
 
     /// <summary>
     /// The model or deployment identifier this profile was declared for.
-    /// When set, the executor verifies the effective request model matches
+    /// When set, the resolver verifies the effective request model matches
     /// before claiming native strict enforcement. When null, no model
-    /// binding check is performed (backward compatible).
+    /// binding check is performed (backward compatible). A null effective
+    /// target (no <c>request.Model</c> and no <c>ExtraParameters.model</c>)
+    /// is treated as the client's configured default and assumed to match.
     /// </summary>
     public string? DeclaredModelIdentifier { get; init; }
 

@@ -9,6 +9,8 @@ namespace Cisharpai.StructuredOutput.Enforcement;
 /// Resolves an <see cref="EnforcementPlan"/> from the requested mode and
 /// adaptation result. Scoped to a client instance: capability knowledge
 /// and caller-permitted Auto paths are injected at construction.
+/// Model binding uses <see cref="SchemaCapabilityProfile.DeclaredModelIdentifier"/>
+/// from the profile — a separate declaration is not needed.
 /// </summary>
 public sealed class EnforcementPlanResolver : IEnforcementPlanResolver
 {
@@ -28,19 +30,21 @@ public sealed class EnforcementPlanResolver : IEnforcementPlanResolver
 
     public EnforcementPlan Resolve(
         SchemaEnforcement requestedMode,
-        SchemaAdaptationResult adaptationResult)
+        SchemaAdaptationResult adaptationResult,
+        string? effectiveTarget = null)
     {
         return requestedMode switch
         {
-            SchemaEnforcement.Strict => ResolveStrict(adaptationResult),
+            SchemaEnforcement.Strict => ResolveStrict(adaptationResult, effectiveTarget),
             SchemaEnforcement.JsonMode => ResolveJsonMode(adaptationResult),
             SchemaEnforcement.Prompt => ResolvePrompt(adaptationResult),
-            SchemaEnforcement.Auto => ResolveAuto(adaptationResult),
+            SchemaEnforcement.Auto => ResolveAuto(adaptationResult, effectiveTarget),
             _ => Reject(requestedMode, requestedMode, $"Unknown enforcement mode: {requestedMode}")
         };
     }
 
-    private EnforcementPlan ResolveStrict(SchemaAdaptationResult adaptationResult)
+    private EnforcementPlan ResolveStrict(
+        SchemaAdaptationResult adaptationResult, string? effectiveTarget)
     {
         if (!_profile.SupportsNativeStrict)
             return Reject(SchemaEnforcement.Strict, SchemaEnforcement.Strict,
@@ -53,6 +57,10 @@ public sealed class EnforcementPlanResolver : IEnforcementPlanResolver
         if (!_hasJsonOutputFeature)
             return Reject(SchemaEnforcement.Strict, SchemaEnforcement.Strict,
                 "Client does not provide IJsonOutputFeature required for Strict dispatch");
+
+        if (!IsModelBindingValid(effectiveTarget))
+            return Reject(SchemaEnforcement.Strict, SchemaEnforcement.Strict,
+                $"Request model '{effectiveTarget}' does not match declared profile model '{_profile.DeclaredModelIdentifier}'; native strict enforcement cannot be verified for the target model");
 
         return new EnforcementPlan
         {
@@ -100,14 +108,16 @@ public sealed class EnforcementPlanResolver : IEnforcementPlanResolver
         };
     }
 
-    private EnforcementPlan ResolveAuto(SchemaAdaptationResult adaptationResult)
+    private EnforcementPlan ResolveAuto(
+        SchemaAdaptationResult adaptationResult, string? effectiveTarget)
     {
         bool hasPipelineIssues = HasUnsupportedPipelineKeywords(adaptationResult);
 
         if (IsAutoPathPermitted(SchemaEnforcement.Strict)
             && _profile.SupportsNativeStrict
             && adaptationResult.IsCompatible
-            && _hasJsonOutputFeature)
+            && _hasJsonOutputFeature
+            && IsModelBindingValid(effectiveTarget))
         {
             return new EnforcementPlan
             {
@@ -151,6 +161,19 @@ public sealed class EnforcementPlanResolver : IEnforcementPlanResolver
 
     private bool IsAutoPathPermitted(SchemaEnforcement mode) =>
         _permittedAutoPaths is null || _permittedAutoPaths.Contains(mode);
+
+    private bool IsModelBindingValid(string? effectiveTarget)
+    {
+        if (_profile.DeclaredModelIdentifier is null)
+            return true;
+
+        if (effectiveTarget is null)
+            return true;
+
+        return string.Equals(
+            effectiveTarget, _profile.DeclaredModelIdentifier,
+            StringComparison.OrdinalIgnoreCase);
+    }
 
     private static bool HasUnsupportedPipelineKeywords(SchemaAdaptationResult adaptationResult) =>
         adaptationResult.Issues.Any(i =>
