@@ -331,7 +331,7 @@ public class ModelBindingDispatchTests
     }
 
     [Test]
-    public async Task Auto_NullDeclaredModel_AnyTarget_DispatchesStrict()
+    public async Task Strict_NullDeclaredModel_ExplicitRequestModel_ZeroCalls()
     {
         var profile = new SchemaCapabilityProfile
         {
@@ -345,14 +345,142 @@ public class ModelBindingDispatchTests
             Model: "any-model-at-all");
 
         var result = await executor.ExecuteAsync<TestDto>(
+            request, new StructuredOutputOptions { Enforcement = SchemaEnforcement.Strict });
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.IsSuccess, Is.False);
+            Assert.That(result.ErrorMessage, Does.Contain("no declared model identifier"));
+        });
+        await _jsonOutputFeature.DidNotReceive().GetChatCompletionWithJsonOutputAsync(
+            Arg.Any<ChatCompletionRequest>(), Arg.Any<JsonOutputOptions>(),
+            Arg.Any<CancellationToken>());
+        await _client.DidNotReceive().GetChatCompletionAsync(
+            Arg.Any<ChatCompletionRequest>(), Arg.Any<CancellationToken>());
+    }
+
+    [Test]
+    public async Task Auto_NullDeclaredModel_ExplicitRequestModel_StrictOnly_ZeroCalls()
+    {
+        var profile = new SchemaCapabilityProfile
+        {
+            SupportsNativeStrict = true,
+            DeclaredModelIdentifier = null
+        };
+        var permitted = new HashSet<SchemaEnforcement> { SchemaEnforcement.Strict };
+        var resolver = new EnforcementPlanResolver(profile, _jsonOutputFeature, permitted);
+        var executor = CreateExecutor(resolver);
+        var request = new ChatCompletionRequest(
+            Messages: [new LlmMessage(LlmRole.User, "Test")],
+            Model: "any-model-at-all");
+
+        var result = await executor.ExecuteAsync<TestDto>(
+            request, new StructuredOutputOptions { Enforcement = SchemaEnforcement.Auto });
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.IsSuccess, Is.False);
+            Assert.That(result.ErrorMessage, Does.Contain("No permitted enforcement path"));
+        });
+        await _jsonOutputFeature.DidNotReceive().GetChatCompletionWithJsonOutputAsync(
+            Arg.Any<ChatCompletionRequest>(), Arg.Any<JsonOutputOptions>(),
+            Arg.Any<CancellationToken>());
+        await _client.DidNotReceive().GetChatCompletionAsync(
+            Arg.Any<ChatCompletionRequest>(), Arg.Any<CancellationToken>());
+    }
+
+    [Test]
+    public async Task Auto_NullDeclaredModel_StrictAndPromptPermitted_ExplicitTarget_DispatchesPrompt()
+    {
+        var profile = new SchemaCapabilityProfile
+        {
+            SupportsNativeStrict = true,
+            DeclaredModelIdentifier = null
+        };
+        var permitted = new HashSet<SchemaEnforcement>
+        {
+            SchemaEnforcement.Strict,
+            SchemaEnforcement.Prompt
+        };
+        var resolver = new EnforcementPlanResolver(profile, _jsonOutputFeature, permitted);
+        var executor = CreateExecutor(resolver);
+        var request = new ChatCompletionRequest(
+            Messages: [new LlmMessage(LlmRole.User, "Test")],
+            Model: "any-model-at-all");
+
+        var result = await executor.ExecuteAsync<TestDto>(
+            request, new StructuredOutputOptions { Enforcement = SchemaEnforcement.Auto });
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.IsSuccess, Is.True);
+            Assert.That(result.EffectiveMode, Is.EqualTo(SchemaEnforcement.Prompt),
+                "Strict excluded — no declared model for explicit override; Prompt fallback with local validation");
+        });
+        await _jsonOutputFeature.DidNotReceive().GetChatCompletionWithJsonOutputAsync(
+            Arg.Any<ChatCompletionRequest>(), Arg.Any<JsonOutputOptions>(),
+            Arg.Any<CancellationToken>());
+        await _client.Received(1).GetChatCompletionAsync(
+            Arg.Any<ChatCompletionRequest>(), Arg.Any<CancellationToken>());
+    }
+
+    [Test]
+    public async Task Strict_NullDeclaredModel_ExtraParametersModel_ZeroCalls()
+    {
+        var profile = new SchemaCapabilityProfile
+        {
+            SupportsNativeStrict = true,
+            DeclaredModelIdentifier = null
+        };
+        var resolver = new EnforcementPlanResolver(profile, _jsonOutputFeature);
+        var executor = CreateExecutor(resolver);
+        var extras = JsonDocument.Parse("""{"model":"overridden-model","temperature":0.5}""")
+            .RootElement;
+        var request = new ChatCompletionRequest(
+            Messages: [new LlmMessage(LlmRole.User, "Test")],
+            ExtraParameters: extras);
+
+        var result = await executor.ExecuteAsync<TestDto>(
+            request, new StructuredOutputOptions { Enforcement = SchemaEnforcement.Strict });
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.IsSuccess, Is.False,
+                "ExtraParameters.model override with no declared model — cannot verify strict support");
+            Assert.That(result.ErrorMessage, Does.Contain("no declared model identifier"));
+        });
+        await _jsonOutputFeature.DidNotReceive().GetChatCompletionWithJsonOutputAsync(
+            Arg.Any<ChatCompletionRequest>(), Arg.Any<JsonOutputOptions>(),
+            Arg.Any<CancellationToken>());
+        await _client.DidNotReceive().GetChatCompletionAsync(
+            Arg.Any<ChatCompletionRequest>(), Arg.Any<CancellationToken>());
+    }
+
+    [Test]
+    public async Task Auto_NullDeclaredModel_NullTarget_DispatchesStrict()
+    {
+        var profile = new SchemaCapabilityProfile
+        {
+            SupportsNativeStrict = true,
+            DeclaredModelIdentifier = null
+        };
+        var resolver = new EnforcementPlanResolver(profile, _jsonOutputFeature);
+        var executor = CreateExecutor(resolver);
+        var request = new ChatCompletionRequest(
+            Messages: [new LlmMessage(LlmRole.User, "Test")]);
+
+        var result = await executor.ExecuteAsync<TestDto>(
             request, new StructuredOutputOptions { Enforcement = SchemaEnforcement.Auto });
 
         Assert.Multiple(() =>
         {
             Assert.That(result.IsSuccess, Is.True);
             Assert.That(result.EffectiveMode, Is.EqualTo(SchemaEnforcement.Strict),
-                "No declared model = backward compatible, no model binding check");
+                "No model override — configured default assumed to match, Strict is selected");
         });
+        await _jsonOutputFeature.Received(1).GetChatCompletionWithJsonOutputAsync(
+            Arg.Any<ChatCompletionRequest>(), Arg.Any<JsonOutputOptions>(),
+            Arg.Any<CancellationToken>());
     }
 
     #endregion

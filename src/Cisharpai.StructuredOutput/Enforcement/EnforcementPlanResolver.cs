@@ -59,8 +59,12 @@ public sealed class EnforcementPlanResolver : IEnforcementPlanResolver
                 "Client does not provide IJsonOutputFeature required for Strict dispatch");
 
         if (!IsModelBindingValid(effectiveTarget))
-            return Reject(SchemaEnforcement.Strict, SchemaEnforcement.Strict,
-                $"Request model '{effectiveTarget}' does not match declared profile model '{_profile.DeclaredModelIdentifier}'; native strict enforcement cannot be verified for the target model");
+        {
+            var reason = _profile.DeclaredModelIdentifier is null
+                ? $"Profile has no declared model identifier; native strict enforcement cannot be verified for request model '{effectiveTarget}'"
+                : $"Request model '{effectiveTarget}' does not match declared profile model '{_profile.DeclaredModelIdentifier}'; native strict enforcement cannot be verified for the target model";
+            return Reject(SchemaEnforcement.Strict, SchemaEnforcement.Strict, reason);
+        }
 
         return new EnforcementPlan
         {
@@ -164,11 +168,11 @@ public sealed class EnforcementPlanResolver : IEnforcementPlanResolver
 
     private bool IsModelBindingValid(string? effectiveTarget)
     {
-        if (_profile.DeclaredModelIdentifier is null)
-            return true;
-
         if (effectiveTarget is null)
             return true;
+
+        if (_profile.DeclaredModelIdentifier is null)
+            return false;
 
         return string.Equals(
             effectiveTarget, _profile.DeclaredModelIdentifier,

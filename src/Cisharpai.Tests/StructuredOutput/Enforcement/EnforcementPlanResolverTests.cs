@@ -896,7 +896,7 @@ public class EnforcementPlanResolverTests
     }
 
     [Test]
-    public void Strict_NullDeclaredModel_NoBindingCheck_Succeeds()
+    public void Strict_NullDeclaredModel_ExplicitTarget_Rejects()
     {
         var profile = new SchemaCapabilityProfile
         {
@@ -907,8 +907,29 @@ public class EnforcementPlanResolverTests
 
         var plan = resolver.Resolve(SchemaEnforcement.Strict, CompatibleAdaptation, "any-model");
 
+        Assert.Multiple(() =>
+        {
+            Assert.That(plan.IsSupported, Is.False,
+                "Profile has no declared model — cannot verify strict support for an explicit override");
+            Assert.That(plan.RejectionReason, Does.Contain("no declared model identifier"));
+            Assert.That(plan.RejectionReason, Does.Contain("any-model"));
+        });
+    }
+
+    [Test]
+    public void Strict_NullDeclaredModel_NullTarget_ConfiguredDefault_Succeeds()
+    {
+        var profile = new SchemaCapabilityProfile
+        {
+            SupportsNativeStrict = true,
+            DeclaredModelIdentifier = null
+        };
+        var resolver = new EnforcementPlanResolver(profile, CreateJsonFeature());
+
+        var plan = resolver.Resolve(SchemaEnforcement.Strict, CompatibleAdaptation, null);
+
         Assert.That(plan.IsSupported, Is.True,
-            "Null DeclaredModelIdentifier means backward compatible — no binding check");
+            "Null effective target = configured default, no override — strict is allowed");
     }
 
     [Test]
@@ -1034,6 +1055,70 @@ public class EnforcementPlanResolverTests
             Assert.That(plan.IsSupported, Is.True);
             Assert.That(plan.RequestedMode, Is.EqualTo(SchemaEnforcement.Auto));
             Assert.That(plan.EffectiveMode, Is.EqualTo(SchemaEnforcement.Strict));
+            Assert.That(plan.ProviderEnforcesSchema, Is.True);
+        });
+    }
+
+    [Test]
+    public void Auto_NullDeclaredModel_ExplicitTarget_ExcludesStrict_FallsToJsonMode()
+    {
+        var profile = new SchemaCapabilityProfile
+        {
+            SupportsNativeStrict = true,
+            DeclaredModelIdentifier = null
+        };
+        var resolver = new EnforcementPlanResolver(profile, CreateJsonFeature());
+
+        var plan = resolver.Resolve(SchemaEnforcement.Auto, CompatibleAdaptation, "any-model");
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(plan.IsSupported, Is.True);
+            Assert.That(plan.RequestedMode, Is.EqualTo(SchemaEnforcement.Auto));
+            Assert.That(plan.EffectiveMode, Is.EqualTo(SchemaEnforcement.JsonMode));
+            Assert.That(plan.ProviderEnforcesSchema, Is.False,
+                "Strict excluded because profile has no declared model for the explicit override");
+        });
+    }
+
+    [Test]
+    public void Auto_NullDeclaredModel_ExplicitTarget_StrictOnly_Rejects()
+    {
+        var profile = new SchemaCapabilityProfile
+        {
+            SupportsNativeStrict = true,
+            DeclaredModelIdentifier = null
+        };
+        var permitted = new HashSet<SchemaEnforcement> { SchemaEnforcement.Strict };
+        var resolver = new EnforcementPlanResolver(profile, CreateJsonFeature(), permitted);
+
+        var plan = resolver.Resolve(SchemaEnforcement.Auto, CompatibleAdaptation, "any-model");
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(plan.IsSupported, Is.False,
+                "Only Strict permitted but no declared model for the explicit override — rejects");
+            Assert.That(plan.RejectionReason, Does.Contain("No permitted enforcement path"));
+        });
+    }
+
+    [Test]
+    public void Auto_NullDeclaredModel_NullTarget_ConfiguredDefault_SelectsStrict()
+    {
+        var profile = new SchemaCapabilityProfile
+        {
+            SupportsNativeStrict = true,
+            DeclaredModelIdentifier = null
+        };
+        var resolver = new EnforcementPlanResolver(profile, CreateJsonFeature());
+
+        var plan = resolver.Resolve(SchemaEnforcement.Auto, CompatibleAdaptation, null);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(plan.IsSupported, Is.True);
+            Assert.That(plan.EffectiveMode, Is.EqualTo(SchemaEnforcement.Strict),
+                "No override — configured default assumed to match, Strict is selected");
             Assert.That(plan.ProviderEnforcesSchema, Is.True);
         });
     }
