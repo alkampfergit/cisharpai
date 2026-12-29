@@ -2119,6 +2119,88 @@ public class StructuredOutputAttemptExecutorTests
     }
 
     [Test]
+    public async Task Generic_SelfRegistered_UnsupportedAbstract_ReturnsConfigurationFailure()
+    {
+        const string json = """{"$type":"self","Id":1,"Unsupported":{"Value":"test"}}""";
+        ConfigureClientResponse(json);
+
+        var result = await _executor.ExecuteAsync<SelfRegisteredWithAbstract>(
+            CreateRequest(), new StructuredOutputOptions());
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.IsSuccess, Is.False);
+            Assert.That(result.Outcome, Is.EqualTo(AttemptOutcome.ConfigurationFailure));
+            Assert.That(result.Attempts, Has.Count.EqualTo(1));
+            Assert.That(result.Attempts[0].Outcome, Is.EqualTo(AttemptOutcome.ConfigurationFailure));
+            Assert.That(result.Diagnostics, Has.Count.GreaterThan(0));
+            Assert.That(result.PromptTokens, Is.EqualTo(10));
+            Assert.That(result.CompletionTokens, Is.EqualTo(20));
+        });
+    }
+
+    [Test]
+    public async Task RuntimeType_SelfRegistered_UnsupportedAbstract_ReturnsConfigurationFailure()
+    {
+        const string json = """{"$type":"self","Id":1,"Unsupported":{"Value":"test"}}""";
+        ConfigureClientResponse(json);
+
+        var result = await _executor.ExecuteAsync(
+            CreateRequest(), typeof(SelfRegisteredWithAbstract),
+            new StructuredOutputOptions());
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.IsSuccess, Is.False);
+            Assert.That(result.Outcome, Is.EqualTo(AttemptOutcome.ConfigurationFailure));
+            Assert.That(result.Attempts, Has.Count.EqualTo(1));
+            Assert.That(result.Attempts[0].Outcome, Is.EqualTo(AttemptOutcome.ConfigurationFailure));
+            Assert.That(result.Diagnostics, Has.Count.GreaterThan(0));
+        });
+    }
+
+    [Test]
+    public async Task Generic_SelfRegistered_NestedPolymorphicMissing_ReturnsBindingFailure()
+    {
+        const string json = """{"$type":"self","Id":1,"Nested":{"Amount":42}}""";
+        ConfigureClientResponse(json);
+
+        var result = await _executor.ExecuteAsync<SelfRegisteredWithPolymorphic>(
+            CreateRequest(), new StructuredOutputOptions());
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.IsSuccess, Is.False);
+            Assert.That(result.Outcome, Is.EqualTo(AttemptOutcome.BindingFailure));
+            Assert.That(result.Attempts, Has.Count.EqualTo(1));
+            Assert.That(result.Attempts[0].Outcome, Is.EqualTo(AttemptOutcome.BindingFailure));
+            Assert.That(result.Diagnostics, Has.Count.GreaterThan(0));
+            Assert.That(result.PromptTokens, Is.EqualTo(10));
+            Assert.That(result.CompletionTokens, Is.EqualTo(20));
+        });
+    }
+
+    [Test]
+    public async Task RuntimeType_SelfRegistered_NestedPolymorphicMissing_ReturnsBindingFailure()
+    {
+        const string json = """{"$type":"self","Id":1,"Nested":{"Amount":42}}""";
+        ConfigureClientResponse(json);
+
+        var result = await _executor.ExecuteAsync(
+            CreateRequest(), typeof(SelfRegisteredWithPolymorphic),
+            new StructuredOutputOptions());
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.IsSuccess, Is.False);
+            Assert.That(result.Outcome, Is.EqualTo(AttemptOutcome.BindingFailure));
+            Assert.That(result.Attempts, Has.Count.EqualTo(1));
+            Assert.That(result.Attempts[0].Outcome, Is.EqualTo(AttemptOutcome.BindingFailure));
+            Assert.That(result.Diagnostics, Has.Count.GreaterThan(0));
+        });
+    }
+
+    [Test]
     public async Task Generic_ListOfEnvelopes_ValidFirstMissingSecond_ReturnsBindingFailure()
     {
         const string json = """[{"Order":{"$type":"concrete","Amount":10}},{"Order":{"Amount":20}}]""";
@@ -2485,6 +2567,22 @@ public class StructuredOutputAttemptExecutorTests
     public sealed class EnumerableEnvelope
     {
         public IEnumerable<PolymorphicTarget> Items { get; set; } = default!;
+    }
+
+    [JsonPolymorphic(TypeDiscriminatorPropertyName = "$type")]
+    [JsonDerivedType(typeof(SelfRegisteredWithAbstract), "self")]
+    public class SelfRegisteredWithAbstract
+    {
+        public int Id { get; set; }
+        public AbstractTarget Unsupported { get; set; } = default!;
+    }
+
+    [JsonPolymorphic(TypeDiscriminatorPropertyName = "$type")]
+    [JsonDerivedType(typeof(SelfRegisteredWithPolymorphic), "self")]
+    public class SelfRegisteredWithPolymorphic
+    {
+        public int Id { get; set; }
+        public PolymorphicTarget Nested { get; set; } = default!;
     }
 
     #endregion

@@ -1008,6 +1008,131 @@ public sealed class CorrectionOrchestratorTests
         Assert.That(capturedOriginal!.Messages, Is.SameAs(DefaultRequest.Messages));
     }
 
+    // ── Self-registered concrete base ──────────────────────────────────
+
+    [Test]
+    public async Task SelfRegistered_UnsupportedAbstract_ConfigurationFailure_ExactlyOneCall()
+    {
+        var callCount = 0;
+
+        var (execute, remaining) = CreateRealExecutorDelegate<SelfRegisteredWithAbstract>(
+            onCall: (n, _) => callCount = n,
+            MakeResponse("""{"$type":"self","Id":1,"Unsupported":{"Value":"test"}}""", 10, 20),
+            MakeResponse("""{"$type":"self","Id":1,"Unsupported":{"Value":"x"}}"""));
+
+        var options = new StructuredOutputOptions { MaxCorrectionAttempts = 3 };
+        var result = await CorrectionOrchestrator.ExecuteAsync(DefaultRequest, options, execute);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.IsSuccess, Is.False);
+            Assert.That(result.Outcome, Is.EqualTo(AttemptOutcome.ConfigurationFailure));
+            Assert.That(result.Attempts, Has.Count.EqualTo(1));
+            Assert.That(callCount, Is.EqualTo(1));
+            Assert.That(remaining, Has.Count.EqualTo(1));
+            Assert.That(result.Diagnostics, Has.Count.GreaterThan(0));
+            Assert.That(result.PromptTokens, Is.EqualTo(10));
+            Assert.That(result.CompletionTokens, Is.EqualTo(20));
+        });
+    }
+
+    [Test]
+    public async Task SelfRegistered_UnsupportedAbstract_ConfigurationFailure_ExactlyOneCall_RuntimeType()
+    {
+        var callCount = 0;
+
+        var (execute, remaining) = CreateRealExecutorDelegate(
+            typeof(SelfRegisteredWithAbstract),
+            onCall: (n, _) => callCount = n,
+            MakeResponse("""{"$type":"self","Id":1,"Unsupported":{"Value":"test"}}""", 10, 20),
+            MakeResponse("""{"$type":"self","Id":1,"Unsupported":{"Value":"x"}}"""));
+
+        var options = new StructuredOutputOptions { MaxCorrectionAttempts = 3 };
+        var result = await CorrectionOrchestrator.ExecuteAsync(DefaultRequest, options, execute);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.IsSuccess, Is.False);
+            Assert.That(result.Outcome, Is.EqualTo(AttemptOutcome.ConfigurationFailure));
+            Assert.That(result.Attempts, Has.Count.EqualTo(1));
+            Assert.That(callCount, Is.EqualTo(1));
+            Assert.That(remaining, Has.Count.EqualTo(1));
+        });
+    }
+
+    [Test]
+    public async Task SelfRegistered_NestedPolymorphicCorrected_Generic()
+    {
+        var callCount = 0;
+        ChatCompletionRequest? capturedOriginal = null;
+
+        var (execute, _) = CreateRealExecutorDelegate<SelfRegisteredWithPolymorphic>(
+            onCall: (n, req) =>
+            {
+                callCount = n;
+                if (n == 1) capturedOriginal = req;
+            },
+            MakeResponse("""{"$type":"self","Id":1,"Nested":{"Amount":42}}""", 15, 25),
+            MakeResponse("""{"$type":"self","Id":1,"Nested":{"$type":"concrete","Amount":42}}""", 20, 30));
+
+        var options = new StructuredOutputOptions { MaxCorrectionAttempts = 1 };
+        var result = await CorrectionOrchestrator.ExecuteAsync(DefaultRequest, options, execute);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.IsSuccess, Is.True);
+            Assert.That(result.Value!.Id, Is.EqualTo(1));
+            Assert.That(result.Value.Nested, Is.InstanceOf<ConcreteOrder>());
+            Assert.That(result.Value.Nested.Amount, Is.EqualTo(42));
+            Assert.That(result.Attempts, Has.Count.EqualTo(2));
+            Assert.That(result.Attempts[0].Outcome, Is.EqualTo(AttemptOutcome.BindingFailure));
+            Assert.That(result.Attempts[0].Diagnostics, Has.Count.GreaterThan(0));
+            Assert.That(result.Attempts[1].Outcome, Is.EqualTo(AttemptOutcome.Success));
+            Assert.That(callCount, Is.EqualTo(2));
+            Assert.That(result.PromptTokens, Is.EqualTo(35));
+            Assert.That(result.CompletionTokens, Is.EqualTo(55));
+        });
+
+        Assert.That(capturedOriginal!.Messages, Is.SameAs(DefaultRequest.Messages));
+    }
+
+    [Test]
+    public async Task SelfRegistered_NestedPolymorphicCorrected_RuntimeType()
+    {
+        var callCount = 0;
+        ChatCompletionRequest? capturedOriginal = null;
+
+        var (execute, _) = CreateRealExecutorDelegate(
+            typeof(SelfRegisteredWithPolymorphic),
+            onCall: (n, req) =>
+            {
+                callCount = n;
+                if (n == 1) capturedOriginal = req;
+            },
+            MakeResponse("""{"$type":"self","Id":1,"Nested":{"Amount":42}}""", 15, 25),
+            MakeResponse("""{"$type":"self","Id":1,"Nested":{"$type":"concrete","Amount":42}}""", 20, 30));
+
+        var options = new StructuredOutputOptions { MaxCorrectionAttempts = 1 };
+        var result = await CorrectionOrchestrator.ExecuteAsync(DefaultRequest, options, execute);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.IsSuccess, Is.True);
+            var value = (SelfRegisteredWithPolymorphic)result.Value!;
+            Assert.That(value.Id, Is.EqualTo(1));
+            Assert.That(value.Nested, Is.InstanceOf<ConcreteOrder>());
+            Assert.That(value.Nested.Amount, Is.EqualTo(42));
+            Assert.That(result.Attempts, Has.Count.EqualTo(2));
+            Assert.That(result.Attempts[0].Outcome, Is.EqualTo(AttemptOutcome.BindingFailure));
+            Assert.That(result.Attempts[1].Outcome, Is.EqualTo(AttemptOutcome.Success));
+            Assert.That(callCount, Is.EqualTo(2));
+            Assert.That(result.PromptTokens, Is.EqualTo(35));
+            Assert.That(result.CompletionTokens, Is.EqualTo(55));
+        });
+
+        Assert.That(capturedOriginal!.Messages, Is.SameAs(DefaultRequest.Messages));
+    }
+
     // ── Defect 2: Repeated CLR Types ───────────────────────────────────
 
     [Test]
@@ -1603,5 +1728,21 @@ public sealed class CorrectionOrchestratorTests
     public sealed class EnumerableEnvelope
     {
         public IEnumerable<PolymorphicTarget> Items { get; set; } = default!;
+    }
+
+    [JsonPolymorphic(TypeDiscriminatorPropertyName = "$type")]
+    [JsonDerivedType(typeof(SelfRegisteredWithAbstract), "self")]
+    public class SelfRegisteredWithAbstract
+    {
+        public int Id { get; set; }
+        public AbstractTarget Unsupported { get; set; } = default!;
+    }
+
+    [JsonPolymorphic(TypeDiscriminatorPropertyName = "$type")]
+    [JsonDerivedType(typeof(SelfRegisteredWithPolymorphic), "self")]
+    public class SelfRegisteredWithPolymorphic
+    {
+        public int Id { get; set; }
+        public PolymorphicTarget Nested { get; set; } = default!;
     }
 }

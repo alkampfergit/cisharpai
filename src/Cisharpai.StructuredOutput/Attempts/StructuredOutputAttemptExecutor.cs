@@ -426,14 +426,16 @@ public sealed class StructuredOutputAttemptExecutor
     }
 
     private static bool ContainsMissingDiscriminator(
-        Type type, JsonElement json, JsonSerializerOptions options)
+        Type type, JsonElement json, JsonSerializerOptions options,
+        HashSet<Type>? resolvedAtNode = null)
     {
         var typeInfo = ResolveTypeInfo(type, options);
         if (typeInfo is null)
             return false;
 
-        if (typeInfo.PolymorphismOptions is { DerivedTypes.Count: > 0 } poly)
-            return CheckPolymorphicValue(poly, json, options);
+        if (typeInfo.PolymorphismOptions is { DerivedTypes.Count: > 0 } poly
+            && (resolvedAtNode is null || !resolvedAtNode.Contains(type)))
+            return CheckPolymorphicValue(type, poly, json, options, resolvedAtNode);
 
         return json.ValueKind switch
         {
@@ -444,7 +446,8 @@ public sealed class StructuredOutputAttemptExecutor
     }
 
     private static bool CheckPolymorphicValue(
-        JsonPolymorphismOptions poly, JsonElement json, JsonSerializerOptions options)
+        Type baseType, JsonPolymorphismOptions poly, JsonElement json,
+        JsonSerializerOptions options, HashSet<Type>? resolvedAtNode)
     {
         if (json.ValueKind != JsonValueKind.Object)
             return false;
@@ -453,8 +456,13 @@ public sealed class StructuredOutputAttemptExecutor
             return true;
 
         var derivedType = ResolveDerivedType(poly, discValue);
-        return derivedType is not null
-            && ContainsMissingDiscriminator(derivedType, json, options);
+        if (derivedType is null)
+            return false;
+
+        resolvedAtNode ??= [];
+        resolvedAtNode.Add(baseType);
+
+        return ContainsMissingDiscriminator(derivedType, json, options, resolvedAtNode);
     }
 
     private static Type? ResolveDerivedType(
