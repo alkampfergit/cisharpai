@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace Cisharpai.Tests.StructuredOutput.Fixtures;
 
 // --- Purchase Order (the "order example" shared across all branches) ---
@@ -75,3 +77,64 @@ public sealed record BankPayment(string Method, decimal Amount, string RoutingNu
 public sealed record OrderWithPayment(
     string OrderId,
     PaymentBase Payment);
+
+// --- Polymorphic correction targets (shared across P1–P9 regression) ---
+
+[JsonPolymorphic(TypeDiscriminatorPropertyName = "$type")]
+[JsonDerivedType(typeof(FixtureConcreteOrder), "concrete")]
+public abstract class FixturePolymorphicTarget
+{
+    public int Amount { get; set; }
+}
+
+public sealed class FixtureConcreteOrder : FixturePolymorphicTarget
+{
+    public string? Detail { get; set; }
+}
+
+public abstract class FixtureAbstractTarget
+{
+    public string? Value { get; set; }
+}
+
+public sealed class FixturePolymorphicEnvelope
+{
+    public FixturePolymorphicTarget Order { get; set; } = default!;
+}
+
+public sealed class FixturePolymorphicListEnvelope
+{
+    public List<FixturePolymorphicTarget> Orders { get; set; } = default!;
+}
+
+public sealed class FixtureMixedEnvelope
+{
+    public FixturePolymorphicTarget Order { get; set; } = default!;
+    public FixtureAbstractTarget Other { get; set; } = default!;
+}
+
+public sealed class FixtureRecursiveChildEnvelope
+{
+    public FixturePolymorphicTarget? Order { get; set; }
+    public FixtureRecursiveChildEnvelope? Child { get; set; }
+}
+
+// --- P5: wire name "purchase", discriminator "kind" ---
+
+[JsonPolymorphic(TypeDiscriminatorPropertyName = "kind")]
+[JsonDerivedType(typeof(P5ConcreteOrder), "concrete")]
+public abstract class P5PolymorphicTarget
+{
+    public int Amount { get; set; }
+}
+
+public sealed class P5ConcreteOrder : P5PolymorphicTarget
+{
+    public string? Detail { get; set; }
+}
+
+public sealed class P5PurchaseEnvelope
+{
+    [JsonPropertyName("purchase")]
+    public P5PolymorphicTarget Order { get; set; } = default!;
+}
