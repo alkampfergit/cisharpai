@@ -45,6 +45,17 @@ public sealed class StructuredOutputAttemptExecutor
         var serializerOptions = options.SerializerOptions is { } callerOptions
             ? new JsonSerializerOptions(callerOptions)
             : JsonSerializerOptions.Default;
+        var modelOverrideRejection = ValidateModelOverride(request);
+        if (modelOverrideRejection is not null)
+            return PreflightRejection<T>(
+                new EnforcementPlan
+                {
+                    IsSupported = false,
+                    RejectionReason = modelOverrideRejection,
+                    RequestedMode = options.Enforcement,
+                    EffectiveMode = options.Enforcement
+                }, []);
+
         var canonicalSchema = GenerateSchema(typeof(T), options, serializerOptions);
         var effectiveTarget = ExtractEffectiveModel(request);
         var (plan, adaptationResult) = ResolvePlan(options.Enforcement, canonicalSchema, effectiveTarget);
@@ -91,6 +102,17 @@ public sealed class StructuredOutputAttemptExecutor
         var serializerOptions = options.SerializerOptions is { } callerOptions
             ? new JsonSerializerOptions(callerOptions)
             : JsonSerializerOptions.Default;
+        var modelOverrideRejection = ValidateModelOverride(request);
+        if (modelOverrideRejection is not null)
+            return PreflightRejection<object>(
+                new EnforcementPlan
+                {
+                    IsSupported = false,
+                    RejectionReason = modelOverrideRejection,
+                    RequestedMode = options.Enforcement,
+                    EffectiveMode = options.Enforcement
+                }, []);
+
         var canonicalSchema = GenerateSchema(targetType, options, serializerOptions);
         var effectiveTarget = ExtractEffectiveModel(request);
         var (plan, adaptationResult) = ResolvePlan(options.Enforcement, canonicalSchema, effectiveTarget);
@@ -133,6 +155,17 @@ public sealed class StructuredOutputAttemptExecutor
         CancellationToken ct = default)
     {
         ct.ThrowIfCancellationRequested();
+
+        var modelOverrideRejection = ValidateModelOverride(request);
+        if (modelOverrideRejection is not null)
+            return PreflightRejection<JsonElement>(
+                new EnforcementPlan
+                {
+                    IsSupported = false,
+                    RejectionReason = modelOverrideRejection,
+                    RequestedMode = options.Enforcement,
+                    EffectiveMode = options.Enforcement
+                }, []);
 
         var schemaSnapshot = explicitSchema.DeepClone();
         var effectiveTarget = ExtractEffectiveModel(request);
@@ -258,6 +291,30 @@ public sealed class StructuredOutputAttemptExecutor
     private static bool HasFormatProperty(JsonElement obj) =>
         obj.EnumerateObject().Any(p =>
             string.Equals(p.Name, "format", StringComparison.OrdinalIgnoreCase));
+
+    internal static string? ValidateModelOverride(ChatCompletionRequest request)
+    {
+        if (request.ExtraParameters is not { ValueKind: JsonValueKind.Object } extras)
+            return null;
+
+        foreach (var prop in extras.EnumerateObject())
+        {
+            if (!string.Equals(prop.Name, "model", StringComparison.OrdinalIgnoreCase))
+                continue;
+
+            if (prop.Value.ValueKind == JsonValueKind.String)
+            {
+                var str = prop.Value.GetString();
+                if (string.IsNullOrWhiteSpace(str))
+                    return "ExtraParameters.model override is a blank string — JsonDeepMerge would replace the wire model with an invalid value";
+                return null;
+            }
+
+            return $"ExtraParameters.model override has invalid type {prop.Value.ValueKind} — only non-blank strings are accepted; JsonDeepMerge would replace the wire model with a {prop.Value.ValueKind} value";
+        }
+
+        return null;
+    }
 
     internal static string? ExtractEffectiveModel(ChatCompletionRequest request)
     {

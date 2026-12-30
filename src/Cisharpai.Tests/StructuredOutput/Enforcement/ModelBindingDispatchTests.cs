@@ -485,6 +485,195 @@ public class ModelBindingDispatchTests
 
     #endregion
 
+    #region Invalid model override — non-string ExtraParameters.model
+
+    [TestCase("""{"model":null}""", "Null")]
+    [TestCase("""{"model":42}""", "Number")]
+    [TestCase("""{"model":{"id":"gpt-4o"}}""", "Object")]
+    [TestCase("""{"model":["gpt-4o"]}""", "Array")]
+    [TestCase("""{"model":true}""", "Boolean")]
+    public async Task Strict_NonStringModelOverride_ZeroCalls(string json, string _)
+    {
+        var profile = new SchemaCapabilityProfile
+        {
+            SupportsNativeStrict = true,
+            DeclaredModelIdentifier = "gpt-4o"
+        };
+        var resolver = new EnforcementPlanResolver(profile, _jsonOutputFeature);
+        var executor = CreateExecutor(resolver);
+        var extras = JsonDocument.Parse(json).RootElement;
+        var request = new ChatCompletionRequest(
+            Messages: [new LlmMessage(LlmRole.User, "Test")],
+            Model: "gpt-4o",
+            ExtraParameters: extras);
+
+        var result = await executor.ExecuteAsync<TestDto>(
+            request, new StructuredOutputOptions { Enforcement = SchemaEnforcement.Strict });
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.IsSuccess, Is.False);
+            Assert.That(result.ErrorMessage, Does.Contain("ExtraParameters.model"));
+        });
+        await _jsonOutputFeature.DidNotReceive().GetChatCompletionWithJsonOutputAsync(
+            Arg.Any<ChatCompletionRequest>(), Arg.Any<JsonOutputOptions>(),
+            Arg.Any<CancellationToken>());
+        await _client.DidNotReceive().GetChatCompletionAsync(
+            Arg.Any<ChatCompletionRequest>(), Arg.Any<CancellationToken>());
+    }
+
+    [Test]
+    public async Task Auto_NonStringModelOverride_StrictOnly_ZeroCalls()
+    {
+        var profile = new SchemaCapabilityProfile
+        {
+            SupportsNativeStrict = true,
+            DeclaredModelIdentifier = "gpt-4o"
+        };
+        var permitted = new HashSet<SchemaEnforcement> { SchemaEnforcement.Strict };
+        var resolver = new EnforcementPlanResolver(profile, _jsonOutputFeature, permitted);
+        var executor = CreateExecutor(resolver);
+        var extras = JsonDocument.Parse("""{"model":null}""").RootElement;
+        var request = new ChatCompletionRequest(
+            Messages: [new LlmMessage(LlmRole.User, "Test")],
+            Model: "gpt-4o",
+            ExtraParameters: extras);
+
+        var result = await executor.ExecuteAsync<TestDto>(
+            request, new StructuredOutputOptions { Enforcement = SchemaEnforcement.Auto });
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.IsSuccess, Is.False);
+            Assert.That(result.ErrorMessage, Does.Contain("ExtraParameters.model"));
+        });
+        await _jsonOutputFeature.DidNotReceive().GetChatCompletionWithJsonOutputAsync(
+            Arg.Any<ChatCompletionRequest>(), Arg.Any<JsonOutputOptions>(),
+            Arg.Any<CancellationToken>());
+        await _client.DidNotReceive().GetChatCompletionAsync(
+            Arg.Any<ChatCompletionRequest>(), Arg.Any<CancellationToken>());
+    }
+
+    [Test]
+    public async Task Strict_BlankStringModelOverride_ZeroCalls()
+    {
+        var profile = new SchemaCapabilityProfile
+        {
+            SupportsNativeStrict = true,
+            DeclaredModelIdentifier = "gpt-4o"
+        };
+        var resolver = new EnforcementPlanResolver(profile, _jsonOutputFeature);
+        var executor = CreateExecutor(resolver);
+        var extras = JsonDocument.Parse("""{"model":""}""").RootElement;
+        var request = new ChatCompletionRequest(
+            Messages: [new LlmMessage(LlmRole.User, "Test")],
+            Model: "gpt-4o",
+            ExtraParameters: extras);
+
+        var result = await executor.ExecuteAsync<TestDto>(
+            request, new StructuredOutputOptions { Enforcement = SchemaEnforcement.Strict });
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.IsSuccess, Is.False);
+            Assert.That(result.ErrorMessage, Does.Contain("blank string"));
+        });
+        await _jsonOutputFeature.DidNotReceive().GetChatCompletionWithJsonOutputAsync(
+            Arg.Any<ChatCompletionRequest>(), Arg.Any<JsonOutputOptions>(),
+            Arg.Any<CancellationToken>());
+        await _client.DidNotReceive().GetChatCompletionAsync(
+            Arg.Any<ChatCompletionRequest>(), Arg.Any<CancellationToken>());
+    }
+
+    [Test]
+    public async Task Strict_NonStringModelOverride_RejectsEvenWhenRequestModelMatchesProfile()
+    {
+        var profile = new SchemaCapabilityProfile
+        {
+            SupportsNativeStrict = true,
+            DeclaredModelIdentifier = "gpt-4o"
+        };
+        var resolver = new EnforcementPlanResolver(profile, _jsonOutputFeature);
+        var executor = CreateExecutor(resolver);
+        var extras = JsonDocument.Parse("""{"model":42,"temperature":0.5}""").RootElement;
+        var request = new ChatCompletionRequest(
+            Messages: [new LlmMessage(LlmRole.User, "Test")],
+            Model: "gpt-4o",
+            ExtraParameters: extras);
+
+        var result = await executor.ExecuteAsync<TestDto>(
+            request, new StructuredOutputOptions { Enforcement = SchemaEnforcement.Strict });
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.IsSuccess, Is.False,
+                "request.Model matches profile but ExtraParameters.model is a number — JsonDeepMerge would replace the wire model");
+            Assert.That(result.ErrorMessage, Does.Contain("ExtraParameters.model"));
+        });
+        await _jsonOutputFeature.DidNotReceive().GetChatCompletionWithJsonOutputAsync(
+            Arg.Any<ChatCompletionRequest>(), Arg.Any<JsonOutputOptions>(),
+            Arg.Any<CancellationToken>());
+        await _client.DidNotReceive().GetChatCompletionAsync(
+            Arg.Any<ChatCompletionRequest>(), Arg.Any<CancellationToken>());
+    }
+
+    [Test]
+    public async Task Strict_ValidStringModelOverride_MatchingProfile_DispatchesStrict()
+    {
+        var profile = new SchemaCapabilityProfile
+        {
+            SupportsNativeStrict = true,
+            DeclaredModelIdentifier = "gpt-4o"
+        };
+        var resolver = new EnforcementPlanResolver(profile, _jsonOutputFeature);
+        var executor = CreateExecutor(resolver);
+        var extras = JsonDocument.Parse("""{"model":"gpt-4o","temperature":0.5}""").RootElement;
+        var request = new ChatCompletionRequest(
+            Messages: [new LlmMessage(LlmRole.User, "Test")],
+            ExtraParameters: extras);
+
+        var result = await executor.ExecuteAsync<TestDto>(
+            request, new StructuredOutputOptions { Enforcement = SchemaEnforcement.Strict });
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.IsSuccess, Is.True);
+            Assert.That(result.EffectiveMode, Is.EqualTo(SchemaEnforcement.Strict));
+        });
+        await _jsonOutputFeature.Received(1).GetChatCompletionWithJsonOutputAsync(
+            Arg.Any<ChatCompletionRequest>(), Arg.Any<JsonOutputOptions>(),
+            Arg.Any<CancellationToken>());
+    }
+
+    [Test]
+    public async Task Auto_NullTarget_NoModelOverride_DispatchesStrict()
+    {
+        var profile = new SchemaCapabilityProfile
+        {
+            SupportsNativeStrict = true,
+            DeclaredModelIdentifier = "gpt-4o"
+        };
+        var resolver = new EnforcementPlanResolver(profile, _jsonOutputFeature);
+        var executor = CreateExecutor(resolver);
+        var request = new ChatCompletionRequest(
+            Messages: [new LlmMessage(LlmRole.User, "Test")]);
+
+        var result = await executor.ExecuteAsync<TestDto>(
+            request, new StructuredOutputOptions { Enforcement = SchemaEnforcement.Auto });
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.IsSuccess, Is.True);
+            Assert.That(result.EffectiveMode, Is.EqualTo(SchemaEnforcement.Strict),
+                "No model override and no request.Model — configured default assumed to match");
+        });
+        await _jsonOutputFeature.Received(1).GetChatCompletionWithJsonOutputAsync(
+            Arg.Any<ChatCompletionRequest>(), Arg.Any<JsonOutputOptions>(),
+            Arg.Any<CancellationToken>());
+    }
+
+    #endregion
+
     public sealed class TestDto
     {
         public string? Name { get; set; }

@@ -2452,6 +2452,10 @@ public class StructuredOutputAttemptExecutorTests
             Assert.That(result.Attempts[0].Outcome, Is.EqualTo(AttemptOutcome.BindingFailure));
             Assert.That(result.Diagnostics, Has.Count.GreaterThan(0));
         });
+    }
+
+    #endregion
+
     #region ExtraParameters conflict detection
 
     [Test]
@@ -3081,6 +3085,166 @@ public class StructuredOutputAttemptExecutorTests
             Arg.Any<CancellationToken>());
         await _client.DidNotReceive().GetChatCompletionAsync(
             Arg.Any<ChatCompletionRequest>(), Arg.Any<CancellationToken>());
+    }
+
+    #endregion
+
+    #region Invalid model override rejection
+
+    [TestCase("""{"model":null}""", "Null")]
+    [TestCase("""{"model":42}""", "Number")]
+    [TestCase("""{"model":true}""", "True")]
+    [TestCase("""{"model":false}""", "False")]
+    [TestCase("""{"model":["gpt-4"]}""", "Array")]
+    [TestCase("""{"model":{"id":"gpt-4"}}""", "Object")]
+    public async Task Generic_InvalidModelOverrideType_RejectsBeforeDispatch(string json, string _)
+    {
+        ConfigureClientResponse("""{"Name":"Alice"}""");
+        var extras = JsonDocument.Parse(json).RootElement;
+        var request = new ChatCompletionRequest(
+            Messages: [new LlmMessage(LlmRole.User, "Test")],
+            ExtraParameters: extras);
+
+        var result = await _executor.ExecuteAsync<TestDto>(
+            request, new StructuredOutputOptions { Enforcement = SchemaEnforcement.Strict });
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.IsSuccess, Is.False);
+            Assert.That(result.ErrorMessage, Does.Contain("ExtraParameters.model"));
+        });
+        await _jsonOutputFeature.DidNotReceive().GetChatCompletionWithJsonOutputAsync(
+            Arg.Any<ChatCompletionRequest>(), Arg.Any<JsonOutputOptions>(),
+            Arg.Any<CancellationToken>());
+        await _client.DidNotReceive().GetChatCompletionAsync(
+            Arg.Any<ChatCompletionRequest>(), Arg.Any<CancellationToken>());
+    }
+
+    [TestCase("""{"model":""}""")]
+    [TestCase("""{"model":" "}""")]
+    [TestCase("""{"model":"  \t  "}""")]
+    public async Task Generic_BlankStringModelOverride_RejectsBeforeDispatch(string json)
+    {
+        ConfigureClientResponse("""{"Name":"Alice"}""");
+        var extras = JsonDocument.Parse(json).RootElement;
+        var request = new ChatCompletionRequest(
+            Messages: [new LlmMessage(LlmRole.User, "Test")],
+            ExtraParameters: extras);
+
+        var result = await _executor.ExecuteAsync<TestDto>(
+            request, new StructuredOutputOptions { Enforcement = SchemaEnforcement.Auto });
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.IsSuccess, Is.False);
+            Assert.That(result.ErrorMessage, Does.Contain("blank string"));
+        });
+        await _jsonOutputFeature.DidNotReceive().GetChatCompletionWithJsonOutputAsync(
+            Arg.Any<ChatCompletionRequest>(), Arg.Any<JsonOutputOptions>(),
+            Arg.Any<CancellationToken>());
+        await _client.DidNotReceive().GetChatCompletionAsync(
+            Arg.Any<ChatCompletionRequest>(), Arg.Any<CancellationToken>());
+    }
+
+    [Test]
+    public async Task Generic_InvalidModelOverride_RejectsEvenWhenRequestModelMatchesProfile()
+    {
+        ConfigureClientResponse("""{"Name":"Alice"}""");
+        var extras = JsonDocument.Parse("""{"model":null,"temperature":0.5}""").RootElement;
+        var request = new ChatCompletionRequest(
+            Messages: [new LlmMessage(LlmRole.User, "Test")],
+            Model: "gpt-4o",
+            ExtraParameters: extras);
+
+        var result = await _executor.ExecuteAsync<TestDto>(
+            request, new StructuredOutputOptions { Enforcement = SchemaEnforcement.Strict });
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.IsSuccess, Is.False);
+            Assert.That(result.ErrorMessage, Does.Contain("ExtraParameters.model"));
+        });
+        await _jsonOutputFeature.DidNotReceive().GetChatCompletionWithJsonOutputAsync(
+            Arg.Any<ChatCompletionRequest>(), Arg.Any<JsonOutputOptions>(),
+            Arg.Any<CancellationToken>());
+        await _client.DidNotReceive().GetChatCompletionAsync(
+            Arg.Any<ChatCompletionRequest>(), Arg.Any<CancellationToken>());
+    }
+
+    [Test]
+    public async Task RuntimeType_InvalidModelOverrideType_RejectsBeforeDispatch()
+    {
+        ConfigureClientResponse("""{"Name":"Alice"}""");
+        var extras = JsonDocument.Parse("""{"model":123}""").RootElement;
+        var request = new ChatCompletionRequest(
+            Messages: [new LlmMessage(LlmRole.User, "Test")],
+            ExtraParameters: extras);
+
+        var result = await _executor.ExecuteAsync(
+            request, typeof(TestDto), new StructuredOutputOptions { Enforcement = SchemaEnforcement.Strict });
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.IsSuccess, Is.False);
+            Assert.That(result.ErrorMessage, Does.Contain("ExtraParameters.model"));
+        });
+        await _jsonOutputFeature.DidNotReceive().GetChatCompletionWithJsonOutputAsync(
+            Arg.Any<ChatCompletionRequest>(), Arg.Any<JsonOutputOptions>(),
+            Arg.Any<CancellationToken>());
+        await _client.DidNotReceive().GetChatCompletionAsync(
+            Arg.Any<ChatCompletionRequest>(), Arg.Any<CancellationToken>());
+    }
+
+    [Test]
+    public async Task ExplicitSchema_InvalidModelOverrideType_RejectsBeforeDispatch()
+    {
+        ConfigureClientResponse("""{"Name":"Alice"}""");
+        var extras = JsonDocument.Parse("""{"model":false}""").RootElement;
+        var request = new ChatCompletionRequest(
+            Messages: [new LlmMessage(LlmRole.User, "Test")],
+            ExtraParameters: extras);
+
+        var result = await _executor.ExecuteAsync(
+            request, TestSchema.DeepClone(), new StructuredOutputOptions { Enforcement = SchemaEnforcement.Strict });
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.IsSuccess, Is.False);
+            Assert.That(result.ErrorMessage, Does.Contain("ExtraParameters.model"));
+        });
+        await _jsonOutputFeature.DidNotReceive().GetChatCompletionWithJsonOutputAsync(
+            Arg.Any<ChatCompletionRequest>(), Arg.Any<JsonOutputOptions>(),
+            Arg.Any<CancellationToken>());
+        await _client.DidNotReceive().GetChatCompletionAsync(
+            Arg.Any<ChatCompletionRequest>(), Arg.Any<CancellationToken>());
+    }
+
+    [Test]
+    public async Task Generic_ValidStringModelOverride_Succeeds()
+    {
+        ConfigureClientResponse("""{"Name":"Alice"}""");
+        var extras = JsonDocument.Parse("""{"model":"gpt-4o","temperature":0.5}""").RootElement;
+        var request = new ChatCompletionRequest(
+            Messages: [new LlmMessage(LlmRole.User, "Test")],
+            ExtraParameters: extras);
+
+        var result = await _executor.ExecuteAsync<TestDto>(
+            request, new StructuredOutputOptions());
+
+        Assert.That(result.IsSuccess, Is.True);
+    }
+
+    [Test]
+    public async Task Generic_NoModelOverride_DefaultTarget_Succeeds()
+    {
+        ConfigureClientResponse("""{"Name":"Alice"}""");
+        var request = new ChatCompletionRequest(
+            Messages: [new LlmMessage(LlmRole.User, "Test")]);
+
+        var result = await _executor.ExecuteAsync<TestDto>(
+            request, new StructuredOutputOptions());
+
+        Assert.That(result.IsSuccess, Is.True);
     }
 
     #endregion
