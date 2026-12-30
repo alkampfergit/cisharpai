@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Text.Json.Serialization.Metadata;
 using System.Text.RegularExpressions;
 using Cisharpai.Features.Chat;
 using Cisharpai.Models;
@@ -358,13 +359,16 @@ public sealed class StructuredOutputAttemptExecutor
         }
         catch (Exception ex) when (ex is JsonException or NotSupportedException)
         {
+            var outcome = ex is NotSupportedException
+                ? ClassifyNotSupported(typeof(T), rawJson, serializerOptions)
+                : AttemptOutcome.BindingFailure;
             var diagnostics = new List<ValidationDiagnostic>
             {
                 new("$", ex.Message)
             }.AsReadOnly();
-            var attempt = BuildAttempt(AttemptOutcome.BindingFailure, plan, response, rawJson, diagnostics);
+            var attempt = BuildAttempt(outcome, plan, response, rawJson, diagnostics);
             return StructuredOutputResult<T>.Failed(
-                AttemptOutcome.BindingFailure,
+                outcome,
                 plan.EffectiveMode,
                 attempts: [attempt],
                 diagnostics: diagnostics,
@@ -387,18 +391,186 @@ public sealed class StructuredOutputAttemptExecutor
         }
         catch (Exception ex) when (ex is JsonException or NotSupportedException)
         {
+            var outcome = ex is NotSupportedException
+                ? ClassifyNotSupported(targetType, rawJson, serializerOptions)
+                : AttemptOutcome.BindingFailure;
             var diagnostics = new List<ValidationDiagnostic>
             {
                 new("$", ex.Message)
             }.AsReadOnly();
-            var attempt = BuildAttempt(AttemptOutcome.BindingFailure, plan, response, rawJson, diagnostics);
+            var attempt = BuildAttempt(outcome, plan, response, rawJson, diagnostics);
             return StructuredOutputResult<object>.Failed(
-                AttemptOutcome.BindingFailure,
+                outcome,
                 plan.EffectiveMode,
                 attempts: [attempt],
                 diagnostics: diagnostics,
                 errorMessage: ex.Message);
         }
+    }
+
+    private static AttemptOutcome ClassifyNotSupported(
+        Type targetType, string rawJson, JsonSerializerOptions options)
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(rawJson);
+            if (ContainsMissingDiscriminator(targetType, doc.RootElement, options))
+                return AttemptOutcome.BindingFailure;
+        }
+        catch
+        {
+            // JSON parse failure or unresolvable type — fall through
+        }
+
+        return AttemptOutcome.ConfigurationFailure;
+    }
+
+    private static bool ContainsMissingDiscriminator(
+        Type type, JsonElement json, JsonSerializerOptions options,
+        HashSet<Type>? resolvedAtNode = null)
+    {
+        var typeInfo = ResolveTypeInfo(type, options);
+        if (typeInfo is null)
+            return false;
+
+        if (typeInfo.PolymorphismOptions is { DerivedTypes.Count: > 0 } poly
+            && (resolvedAtNode is null || !resolvedAtNode.Contains(type)))
+            return CheckPolymorphicValue(type, poly, json, options, resolvedAtNode);
+
+        return json.ValueKind switch
+        {
+            JsonValueKind.Object => CheckObjectMembers(typeInfo, type, json, options),
+            JsonValueKind.Array => CheckArrayElements(type, json, options),
+            _ => false
+        };
+    }
+
+    private static bool CheckPolymorphicValue(
+        Type baseType, JsonPolymorphismOptions poly, JsonElement json,
+        JsonSerializerOptions options, HashSet<Type>? resolvedAtNode)
+    {
+        if (json.ValueKind != JsonValueKind.Object)
+            return false;
+
+        if (!json.TryGetProperty(poly.TypeDiscriminatorPropertyName, out var discValue))
+            return true;
+
+        var derivedType = ResolveDerivedType(poly, discValue);
+        if (derivedType is null)
+            return false;
+
+        resolvedAtNode ??= [];
+        resolvedAtNode.Add(baseType);
+
+        return ContainsMissingDiscriminator(derivedType, json, options, resolvedAtNode);
+    }
+
+    private static Type? ResolveDerivedType(
+        JsonPolymorphismOptions poly, JsonElement discriminator)
+    {
+        return poly.DerivedTypes
+            .Where(d => MatchesDiscriminator(d.TypeDiscriminator, discriminator))
+            .Select(d => d.DerivedType)
+            .FirstOrDefault();
+    }
+
+    private static bool MatchesDiscriminator(object? typeDiscriminator, JsonElement value)
+    {
+        return typeDiscriminator switch
+        {
+            string s => value.ValueKind == JsonValueKind.String && value.GetString() == s,
+            int i => value.ValueKind == JsonValueKind.Number
+                     && value.TryGetInt32(out var v) && v == i,
+            _ => false
+        };
+    }
+
+    private static bool CheckObjectMembers(
+        JsonTypeInfo typeInfo, Type type, JsonElement json, JsonSerializerOptions options)
+    {
+        if (typeInfo.Kind == JsonTypeInfoKind.Dictionary)
+            return CheckDictionaryValues(type, json, options);
+
+        return CheckObjectProperties(typeInfo, json, options);
+    }
+
+    private static bool CheckObjectProperties(
+        JsonTypeInfo typeInfo, JsonElement json, JsonSerializerOptions options)
+    {
+        return typeInfo.Properties.Any(prop =>
+            FindJsonPropertyValue(json, prop.Name, options) is { } val
+            && ContainsMissingDiscriminator(prop.PropertyType, val, options));
+    }
+
+    private static JsonElement? FindJsonPropertyValue(
+        JsonElement json, string name, JsonSerializerOptions options)
+    {
+        if (!options.PropertyNameCaseInsensitive)
+            return json.TryGetProperty(name, out var val) ? val : (JsonElement?)null;
+
+        return json.EnumerateObject()
+            .Where(p => string.Equals(p.Name, name, StringComparison.OrdinalIgnoreCase))
+            .Select(p => (JsonElement?)p.Value)
+            .FirstOrDefault();
+    }
+
+    private static bool CheckDictionaryValues(
+        Type dictionaryType, JsonElement json, JsonSerializerOptions options)
+    {
+        var valueType = GetDictionaryValueType(dictionaryType);
+        return valueType is not null
+            && json.EnumerateObject().Any(p =>
+                ContainsMissingDiscriminator(valueType, p.Value, options));
+    }
+
+    private static bool CheckArrayElements(
+        Type collectionType, JsonElement json, JsonSerializerOptions options)
+    {
+        var elementType = GetCollectionElementType(collectionType);
+        return elementType is not null
+            && json.EnumerateArray().Any(e =>
+                ContainsMissingDiscriminator(elementType, e, options));
+    }
+
+    private static JsonTypeInfo? ResolveTypeInfo(Type type, JsonSerializerOptions options)
+    {
+        try { return options.GetTypeInfo(type); }
+        catch { return null; }
+    }
+
+    private static Type? GetCollectionElementType(Type type)
+    {
+        if (type == typeof(string))
+            return null;
+
+        if (type.IsArray)
+            return type.GetElementType();
+
+        if (type.IsGenericType && type.GetGenericTypeDefinition() == typeof(IEnumerable<>))
+            return type.GetGenericArguments()[0];
+
+        var enumerable = Array.Find(
+            type.GetInterfaces(),
+            i => i.IsGenericType && i.GetGenericTypeDefinition() == typeof(IEnumerable<>));
+
+        return enumerable?.GetGenericArguments()[0];
+    }
+
+    private static Type? GetDictionaryValueType(Type type)
+    {
+        if (type.IsGenericType)
+        {
+            var def = type.GetGenericTypeDefinition();
+            if (def == typeof(Dictionary<,>) || def == typeof(IDictionary<,>)
+                || def == typeof(IReadOnlyDictionary<,>))
+                return type.GetGenericArguments()[1];
+        }
+
+        var dictInterface = Array.Find(
+            type.GetInterfaces(),
+            i => i.IsGenericType && i.GetGenericTypeDefinition() == typeof(IDictionary<,>));
+
+        return dictInterface?.GetGenericArguments()[1];
     }
 
     private static StructuredOutputAttempt BuildAttempt(
