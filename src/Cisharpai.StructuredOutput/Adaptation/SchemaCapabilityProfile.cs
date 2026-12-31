@@ -45,6 +45,27 @@ public sealed record SchemaCapabilityProfile
     public bool SupportsNullableAnyOf { get; init; } = true;
 
     /// <summary>
+    /// Whether the provider/deployment explicitly supports native strict
+    /// JSON Schema enforcement. Must be declared — the resolver never
+    /// infers strict support from the presence of <c>IJsonOutputFeature</c>
+    /// alone or from a provider name.
+    /// </summary>
+    public bool SupportsNativeStrict { get; init; }
+
+    /// <summary>
+    /// The model or deployment identifier this profile was declared for.
+    /// When set, the resolver verifies the effective request model matches
+    /// before claiming native strict enforcement. When null, an explicit
+    /// <c>request.Model</c> or <c>ExtraParameters.model</c> override
+    /// causes strict rejection — a profile for the configured default
+    /// cannot establish strict support for an arbitrary override. A null
+    /// effective target (no model override) is treated as the client's
+    /// configured default and assumed to match regardless of whether a
+    /// declared identifier is set.
+    /// </summary>
+    public string? DeclaredModelIdentifier { get; init; }
+
+    /// <summary>
     /// A profile that accepts every recognised construct without transformation.
     /// </summary>
     public static SchemaCapabilityProfile Permissive { get; } = new();

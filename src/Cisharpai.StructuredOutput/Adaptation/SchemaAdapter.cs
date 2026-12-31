@@ -152,19 +152,19 @@ public sealed class SchemaAdapter : ISchemaAdapter
                 "Provider does not support anyOf.",
                 $"{path}/anyOf",
                 "anyOf"));
-            return;
         }
-
-        bool isNullablePattern = IsNullableAnyOfPattern(anyOfArray);
-
-        if (isNullablePattern && !_profile.SupportsNullableAnyOf)
+        else
         {
-            issues.Add(new ValidationDiagnostic(
-                path,
-                "Provider does not support nullable anyOf pattern (anyOf with a \"type\": \"null\" branch).",
-                $"{path}/anyOf",
-                "anyOf"));
-            return;
+            bool isNullablePattern = IsNullableAnyOfPattern(anyOfArray);
+
+            if (isNullablePattern && !_profile.SupportsNullableAnyOf)
+            {
+                issues.Add(new ValidationDiagnostic(
+                    path,
+                    "Provider does not support nullable anyOf pattern (anyOf with a \"type\": \"null\" branch).",
+                    $"{path}/anyOf",
+                    "anyOf"));
+            }
         }
 
         for (int i = 0; i < anyOfArray.Count; i++)

@@ -45,8 +45,20 @@ public sealed class StructuredOutputAttemptExecutor
         var serializerOptions = options.SerializerOptions is { } callerOptions
             ? new JsonSerializerOptions(callerOptions)
             : JsonSerializerOptions.Default;
+        var modelOverrideRejection = ValidateModelOverride(request);
+        if (modelOverrideRejection is not null)
+            return PreflightRejection<T>(
+                new EnforcementPlan
+                {
+                    IsSupported = false,
+                    RejectionReason = modelOverrideRejection,
+                    RequestedMode = options.Enforcement,
+                    EffectiveMode = options.Enforcement
+                }, []);
+
         var canonicalSchema = GenerateSchema(typeof(T), options, serializerOptions);
-        var (plan, adaptationResult) = ResolvePlan(options.Enforcement, canonicalSchema);
+        var effectiveTarget = ExtractEffectiveModel(request);
+        var (plan, adaptationResult) = ResolvePlan(options.Enforcement, canonicalSchema, effectiveTarget);
 
         if (!plan.IsSupported)
             return PreflightRejection<T>(plan, adaptationResult.Issues);
@@ -55,6 +67,12 @@ public sealed class StructuredOutputAttemptExecutor
         if (dispatchRejection is not null)
             return PreflightRejection<T>(
                 plan with { IsSupported = false, RejectionReason = dispatchRejection },
+                adaptationResult.Issues);
+
+        var conflictRejection = ValidateExtraParametersConflict(request, plan);
+        if (conflictRejection is not null)
+            return PreflightRejection<T>(
+                plan with { IsSupported = false, RejectionReason = conflictRejection },
                 adaptationResult.Issues);
 
         ct.ThrowIfCancellationRequested();
@@ -84,8 +102,20 @@ public sealed class StructuredOutputAttemptExecutor
         var serializerOptions = options.SerializerOptions is { } callerOptions
             ? new JsonSerializerOptions(callerOptions)
             : JsonSerializerOptions.Default;
+        var modelOverrideRejection = ValidateModelOverride(request);
+        if (modelOverrideRejection is not null)
+            return PreflightRejection<object>(
+                new EnforcementPlan
+                {
+                    IsSupported = false,
+                    RejectionReason = modelOverrideRejection,
+                    RequestedMode = options.Enforcement,
+                    EffectiveMode = options.Enforcement
+                }, []);
+
         var canonicalSchema = GenerateSchema(targetType, options, serializerOptions);
-        var (plan, adaptationResult) = ResolvePlan(options.Enforcement, canonicalSchema);
+        var effectiveTarget = ExtractEffectiveModel(request);
+        var (plan, adaptationResult) = ResolvePlan(options.Enforcement, canonicalSchema, effectiveTarget);
 
         if (!plan.IsSupported)
             return PreflightRejection<object>(plan, adaptationResult.Issues);
@@ -94,6 +124,12 @@ public sealed class StructuredOutputAttemptExecutor
         if (dispatchRejection is not null)
             return PreflightRejection<object>(
                 plan with { IsSupported = false, RejectionReason = dispatchRejection },
+                adaptationResult.Issues);
+
+        var conflictRejection = ValidateExtraParametersConflict(request, plan);
+        if (conflictRejection is not null)
+            return PreflightRejection<object>(
+                plan with { IsSupported = false, RejectionReason = conflictRejection },
                 adaptationResult.Issues);
 
         ct.ThrowIfCancellationRequested();
@@ -120,8 +156,20 @@ public sealed class StructuredOutputAttemptExecutor
     {
         ct.ThrowIfCancellationRequested();
 
+        var modelOverrideRejection = ValidateModelOverride(request);
+        if (modelOverrideRejection is not null)
+            return PreflightRejection<JsonElement>(
+                new EnforcementPlan
+                {
+                    IsSupported = false,
+                    RejectionReason = modelOverrideRejection,
+                    RequestedMode = options.Enforcement,
+                    EffectiveMode = options.Enforcement
+                }, []);
+
         var schemaSnapshot = explicitSchema.DeepClone();
-        var (plan, adaptationResult) = ResolvePlan(options.Enforcement, schemaSnapshot);
+        var effectiveTarget = ExtractEffectiveModel(request);
+        var (plan, adaptationResult) = ResolvePlan(options.Enforcement, schemaSnapshot, effectiveTarget);
         plan = plan with { LibraryDeserializes = false };
 
         if (!plan.IsSupported)
@@ -131,6 +179,12 @@ public sealed class StructuredOutputAttemptExecutor
         if (dispatchRejection is not null)
             return PreflightRejection<JsonElement>(
                 plan with { IsSupported = false, RejectionReason = dispatchRejection },
+                adaptationResult.Issues);
+
+        var conflictRejection = ValidateExtraParametersConflict(request, plan);
+        if (conflictRejection is not null)
+            return PreflightRejection<JsonElement>(
+                plan with { IsSupported = false, RejectionReason = conflictRejection },
                 adaptationResult.Issues);
 
         ct.ThrowIfCancellationRequested();
@@ -164,14 +218,14 @@ public sealed class StructuredOutputAttemptExecutor
     }
 
     private (EnforcementPlan Plan, SchemaAdaptationResult AdaptationResult) ResolvePlan(
-        SchemaEnforcement requestedMode, JsonNode canonicalSchema)
+        SchemaEnforcement requestedMode, JsonNode canonicalSchema, string? effectiveTarget)
     {
         var adaptationResult = _adapter.Adapt(canonicalSchema, new EnforcementPlan
         {
             RequestedMode = requestedMode,
             EffectiveMode = requestedMode
         });
-        var plan = _planResolver.Resolve(requestedMode, adaptationResult);
+        var plan = _planResolver.Resolve(requestedMode, adaptationResult, effectiveTarget);
         return (plan, adaptationResult);
     }
 
@@ -189,6 +243,94 @@ public sealed class StructuredOutputAttemptExecutor
             default:
                 return $"Unsupported effective mode: {plan.EffectiveMode}";
         }
+    }
+
+    private static readonly string[] FormatParentKeys = ["text", "output_config"];
+
+    private static string? ValidateExtraParametersConflict(
+        ChatCompletionRequest request, EnforcementPlan plan)
+    {
+        if (plan.EffectiveMode == SchemaEnforcement.Prompt)
+            return null;
+
+        if (request.ExtraParameters is not { ValueKind: JsonValueKind.Object } extras)
+            return null;
+
+        foreach (var prop in extras.EnumerateObject())
+        {
+            if (string.Equals(prop.Name, "response_format", StringComparison.OrdinalIgnoreCase))
+                return $"ExtraParameters contains 'response_format' which conflicts with {plan.EffectiveMode} enforcement mode; remove the override or use SchemaEnforcement.Prompt";
+
+            var parentConflict = ValidateFormatParentKey(prop, plan);
+            if (parentConflict is not null)
+                return parentConflict;
+        }
+
+        return null;
+    }
+
+    private static string? ValidateFormatParentKey(JsonProperty prop, EnforcementPlan plan)
+    {
+        foreach (var key in FormatParentKeys)
+        {
+            if (!string.Equals(prop.Name, key, StringComparison.OrdinalIgnoreCase))
+                continue;
+
+            if (prop.Value.ValueKind != JsonValueKind.Object)
+                return $"ExtraParameters replaces '{key}' with a non-object value which removes the native format during merge; this conflicts with {plan.EffectiveMode} enforcement mode";
+
+            if (HasFormatProperty(prop.Value))
+                return $"ExtraParameters contains '{key}.format' which conflicts with {plan.EffectiveMode} enforcement mode; remove the override or use SchemaEnforcement.Prompt";
+
+            return null;
+        }
+
+        return null;
+    }
+
+    private static bool HasFormatProperty(JsonElement obj) =>
+        obj.EnumerateObject().Any(p =>
+            string.Equals(p.Name, "format", StringComparison.OrdinalIgnoreCase));
+
+    internal static string? ValidateModelOverride(ChatCompletionRequest request)
+    {
+        if (request.ExtraParameters is not { ValueKind: JsonValueKind.Object } extras)
+            return null;
+
+        foreach (var prop in extras.EnumerateObject())
+        {
+            if (!string.Equals(prop.Name, "model", StringComparison.OrdinalIgnoreCase))
+                continue;
+
+            if (prop.Value.ValueKind == JsonValueKind.String)
+            {
+                var str = prop.Value.GetString();
+                if (string.IsNullOrWhiteSpace(str))
+                    return "ExtraParameters.model override is a blank string — JsonDeepMerge would replace the wire model with an invalid value";
+                return null;
+            }
+
+            return $"ExtraParameters.model override has invalid type {prop.Value.ValueKind} — only non-blank strings are accepted; JsonDeepMerge would replace the wire model with a {prop.Value.ValueKind} value";
+        }
+
+        return null;
+    }
+
+    internal static string? ExtractEffectiveModel(ChatCompletionRequest request)
+    {
+        if (request.ExtraParameters is { ValueKind: JsonValueKind.Object } extras)
+        {
+            foreach (var prop in extras.EnumerateObject())
+            {
+                if (string.Equals(prop.Name, "model", StringComparison.OrdinalIgnoreCase)
+                    && prop.Value.ValueKind == JsonValueKind.String)
+                {
+                    return prop.Value.GetString();
+                }
+            }
+        }
+
+        return request.Model;
     }
 
     private static ChatCompletionRequest InjectSchemaInstruction(

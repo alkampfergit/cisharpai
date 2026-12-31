@@ -1509,4 +1509,75 @@ public class SchemaAdapterTests
                 "Path must escape / in property name before appending keyword");
         });
     }
+
+    // --- anyOf branch traversal when anyOf is disabled ---
+
+    [Test]
+    public void Adapt_NoAnyOf_NestedMinimum_StillDetected()
+    {
+        var schema = JsonNode.Parse("""
+            {
+                "type": "object",
+                "properties": {
+                    "value": {
+                        "anyOf": [
+                            { "type": "integer", "minimum": 0 },
+                            { "type": "string" }
+                        ]
+                    }
+                },
+                "required": ["value"]
+            }
+            """)!;
+
+        var adapter = new SchemaAdapter(NoAnyOfProfile);
+        var result = adapter.Adapt(schema, StrictPlan);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.IsCompatible, Is.False);
+            Assert.That(result.Issues.Any(i => i.Keyword == "anyOf"), Is.True,
+                "anyOf itself should be reported as unsupported");
+            Assert.That(result.Issues.Any(i => i.Keyword == "minimum"), Is.True,
+                "minimum inside anyOf branch must still be detected even when anyOf is disabled");
+        });
+    }
+
+    [Test]
+    public void Adapt_NullableAnyOfDisabled_NestedMinimum_StillDetected()
+    {
+        var schema = JsonNode.Parse("""
+            {
+                "type": "object",
+                "properties": {
+                    "value": {
+                        "anyOf": [
+                            { "type": "integer", "minimum": 0 },
+                            { "type": "null" }
+                        ]
+                    }
+                },
+                "required": ["value"]
+            }
+            """)!;
+
+        var profile = new SchemaCapabilityProfile
+        {
+            SupportsAnyOf = true,
+            SupportsNullableAnyOf = false
+        };
+        var adapter = new SchemaAdapter(profile);
+        var result = adapter.Adapt(schema, StrictPlan);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.IsCompatible, Is.False);
+            Assert.That(result.Issues.Any(i =>
+                i.Keyword == "anyOf" &&
+                i.Message.Contains("nullable anyOf")), Is.True,
+                "nullable anyOf should be reported as unsupported");
+            Assert.That(result.Issues.Any(i => i.Keyword == "minimum"), Is.True,
+                "minimum inside nullable anyOf branch must still be detected");
+        });
+    }
 }
