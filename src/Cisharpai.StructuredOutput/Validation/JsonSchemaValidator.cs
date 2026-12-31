@@ -12,6 +12,22 @@ namespace Cisharpai.StructuredOutput.Validation;
 public sealed class JsonSchemaValidator : IOutputValidator
 {
     private const int MaxDepth = 64;
+    private const string TypeBoolean = "boolean";
+
+    private readonly record struct ValidationContext(
+        JsonNode SchemaRoot,
+        List<ValidationDiagnostic> Diagnostics,
+        HashSet<string> Resolving,
+        int Depth)
+    {
+        public ValidationContext Descend() => this with { Depth = Depth + 1 };
+
+        public ValidationContext DescendWithRef(string refValue) =>
+            new(SchemaRoot, Diagnostics, [..Resolving, refValue], Depth + 1);
+
+        public ValidationContext ForBranchDescend() =>
+            new(SchemaRoot, [], Resolving, Depth + 1);
+    }
 
     public IReadOnlyList<ValidationDiagnostic> Validate(JsonElement json, JsonNode schema)
     {
@@ -25,7 +41,8 @@ public sealed class JsonSchemaValidator : IOutputValidator
         if (preflightIssues.Count > 0)
             return preflightIssues;
 
-        ValidateNode(json, rootObj, schema, "", "", diagnostics, [], 0);
+        var ctx = new ValidationContext(schema, diagnostics, [], 0);
+        ValidateNode(json, rootObj, "", "", ctx);
         return diagnostics;
     }
 
@@ -157,14 +174,13 @@ public sealed class JsonSchemaValidator : IOutputValidator
     }
 
     private static void ValidateNode(
-        JsonElement instance, JsonObject schema, JsonNode schemaRoot,
+        JsonElement instance, JsonObject schema,
         string instancePath, string schemaPath,
-        List<ValidationDiagnostic> diagnostics,
-        HashSet<string> resolving, int depth)
+        ValidationContext ctx)
     {
-        if (depth > MaxDepth)
+        if (ctx.Depth > MaxDepth)
         {
-            diagnostics.Add(new ValidationDiagnostic(
+            ctx.Diagnostics.Add(new ValidationDiagnostic(
                 instancePath, "Validation exceeds maximum depth.", schemaPath, null));
             return;
         }
@@ -172,37 +188,34 @@ public sealed class JsonSchemaValidator : IOutputValidator
         if (schema.TryGetPropertyValue("$ref", out var refNode))
         {
             var refValue = refNode?.GetValue<string>() ?? "";
-            if (resolving.Contains(refValue))
+            if (ctx.Resolving.Contains(refValue))
                 return;
 
-            var resolved = ResolveLocalRef(schemaRoot, refValue);
+            var resolved = ResolveLocalRef(ctx.SchemaRoot, refValue);
             if (resolved is JsonObject resolvedObj)
-            {
-                var tracking = new HashSet<string>(resolving) { refValue };
-                ValidateNode(instance, resolvedObj, schemaRoot, instancePath, schemaPath, diagnostics, tracking, depth + 1);
-            }
+                ValidateNode(instance, resolvedObj, instancePath, schemaPath, ctx.DescendWithRef(refValue));
             return;
         }
 
         if (schema.TryGetPropertyValue("anyOf", out var anyOfNode) && anyOfNode is JsonArray anyOfArr)
         {
-            ValidateAnyOf(instance, anyOfArr, schemaRoot, instancePath, schemaPath, diagnostics, resolving, depth);
+            ValidateAnyOf(instance, anyOfArr, instancePath, schemaPath, ctx);
             return;
         }
 
-        ValidateType(instance, schema, instancePath, schemaPath, diagnostics);
-        ValidateEnum(instance, schema, instancePath, schemaPath, diagnostics);
-        ValidateConst(instance, schema, instancePath, schemaPath, diagnostics);
+        ValidateType(instance, schema, instancePath, schemaPath, ctx.Diagnostics);
+        ValidateEnum(instance, schema, instancePath, schemaPath, ctx.Diagnostics);
+        ValidateConst(instance, schema, instancePath, schemaPath, ctx.Diagnostics);
 
         if (instance.ValueKind == JsonValueKind.Object)
         {
-            ValidateRequired(instance, schema, instancePath, schemaPath, diagnostics);
-            ValidateProperties(instance, schema, schemaRoot, instancePath, schemaPath, diagnostics, resolving, depth);
-            ValidateAdditionalProperties(instance, schema, instancePath, schemaPath, diagnostics);
+            ValidateRequired(instance, schema, instancePath, schemaPath, ctx.Diagnostics);
+            ValidateProperties(instance, schema, instancePath, schemaPath, ctx);
+            ValidateAdditionalProperties(instance, schema, instancePath, schemaPath, ctx.Diagnostics);
         }
 
         if (instance.ValueKind == JsonValueKind.Array)
-            ValidateItems(instance, schema, schemaRoot, instancePath, schemaPath, diagnostics, resolving, depth);
+            ValidateItems(instance, schema, instancePath, schemaPath, ctx);
     }
 
     private static void ValidateType(
@@ -242,7 +255,7 @@ public sealed class JsonSchemaValidator : IOutputValidator
             return;
         }
 
-        if (expectedType == "boolean")
+        if (expectedType == TypeBoolean)
         {
             if (instance.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
             {
@@ -360,10 +373,9 @@ public sealed class JsonSchemaValidator : IOutputValidator
     }
 
     private static void ValidateProperties(
-        JsonElement instance, JsonObject schema, JsonNode schemaRoot,
+        JsonElement instance, JsonObject schema,
         string instancePath, string schemaPath,
-        List<ValidationDiagnostic> diagnostics,
-        HashSet<string> resolving, int depth)
+        ValidationContext ctx)
     {
         if (!schema.TryGetPropertyValue("properties", out var propsNode) || propsNode is not JsonObject propsObj)
             return;
@@ -377,10 +389,10 @@ public sealed class JsonSchemaValidator : IOutputValidator
                 continue;
 
             ValidateNode(
-                propValue, propSchemaObj, schemaRoot,
+                propValue, propSchemaObj,
                 $"{instancePath}/{EscapePointer(name)}",
                 $"{schemaPath}/properties/{EscapePointer(name)}",
-                diagnostics, resolving, depth + 1);
+                ctx.Descend());
         }
     }
 
@@ -415,10 +427,9 @@ public sealed class JsonSchemaValidator : IOutputValidator
     }
 
     private static void ValidateItems(
-        JsonElement instance, JsonObject schema, JsonNode schemaRoot,
+        JsonElement instance, JsonObject schema,
         string instancePath, string schemaPath,
-        List<ValidationDiagnostic> diagnostics,
-        HashSet<string> resolving, int depth)
+        ValidationContext ctx)
     {
         if (!schema.TryGetPropertyValue("items", out var itemsNode) || itemsNode is not JsonObject itemsObj)
             return;
@@ -427,19 +438,18 @@ public sealed class JsonSchemaValidator : IOutputValidator
         foreach (var element in instance.EnumerateArray())
         {
             ValidateNode(
-                element, itemsObj, schemaRoot,
+                element, itemsObj,
                 $"{instancePath}/{index}",
                 $"{schemaPath}/items",
-                diagnostics, resolving, depth + 1);
+                ctx.Descend());
             index++;
         }
     }
 
     private static void ValidateAnyOf(
-        JsonElement instance, JsonArray anyOfArr, JsonNode schemaRoot,
+        JsonElement instance, JsonArray anyOfArr,
         string instancePath, string schemaPath,
-        List<ValidationDiagnostic> diagnostics,
-        HashSet<string> resolving, int depth)
+        ValidationContext ctx)
     {
         if (IsNullableAnyOf(anyOfArr) && instance.ValueKind == JsonValueKind.Null)
             return;
@@ -453,19 +463,19 @@ public sealed class JsonSchemaValidator : IOutputValidator
             if (IsNullBranch(branchSchema))
                 continue;
 
-            var branchDiag = new List<ValidationDiagnostic>();
+            var branchCtx = ctx.ForBranchDescend();
             ValidateNode(
-                instance, branchSchema, schemaRoot,
+                instance, branchSchema,
                 instancePath, $"{schemaPath}/anyOf/{i}",
-                branchDiag, resolving, depth + 1);
+                branchCtx);
 
-            if (branchDiag.Count == 0)
+            if (branchCtx.Diagnostics.Count == 0)
                 return;
 
-            branchErrors.Add(branchDiag);
+            branchErrors.Add(branchCtx.Diagnostics);
         }
 
-        diagnostics.Add(new ValidationDiagnostic(
+        ctx.Diagnostics.Add(new ValidationDiagnostic(
             instancePath,
             "Value does not match any branch in anyOf.",
             $"{schemaPath}/anyOf",
@@ -543,8 +553,8 @@ public sealed class JsonSchemaValidator : IOutputValidator
         JsonValueKind.Array => "array",
         JsonValueKind.String => "string",
         JsonValueKind.Number => "number",
-        JsonValueKind.True => "boolean",
-        JsonValueKind.False => "boolean",
+        JsonValueKind.True => TypeBoolean,
+        JsonValueKind.False => TypeBoolean,
         JsonValueKind.Null => "null",
         _ => "undefined"
     };
@@ -554,7 +564,7 @@ public sealed class JsonSchemaValidator : IOutputValidator
         "object" => JsonValueKind.Object,
         "array" => JsonValueKind.Array,
         "string" => JsonValueKind.String,
-        "boolean" => null, // handled via True/False
+        TypeBoolean => null, // handled via True/False
         "null" => JsonValueKind.Null,
         _ => null
     };
