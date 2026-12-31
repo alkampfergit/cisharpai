@@ -1288,7 +1288,7 @@ public sealed class RegressionPhaseATests
             .Returns(new SchemaAdaptationResult { AdaptedSchema = schema });
 
         var planResolver = Substitute.For<IEnforcementPlanResolver>();
-        planResolver.Resolve(Arg.Any<SchemaEnforcement>(), Arg.Any<SchemaAdaptationResult>())
+        planResolver.Resolve(Arg.Any<SchemaEnforcement>(), Arg.Any<SchemaAdaptationResult>(), Arg.Any<string?>())
             .Returns(RealExecutorPlan);
 
         var validator = Substitute.For<IOutputValidator>();
@@ -1336,7 +1336,7 @@ public sealed class RegressionPhaseATests
             .Returns(new SchemaAdaptationResult { AdaptedSchema = schema });
 
         var planResolver = Substitute.For<IEnforcementPlanResolver>();
-        planResolver.Resolve(Arg.Any<SchemaEnforcement>(), Arg.Any<SchemaAdaptationResult>())
+        planResolver.Resolve(Arg.Any<SchemaEnforcement>(), Arg.Any<SchemaAdaptationResult>(), Arg.Any<string?>())
             .Returns(RealExecutorPlan);
 
         var validator = Substitute.For<IOutputValidator>();
