@@ -20,7 +20,8 @@ public sealed class JsonSchemaValidator : IOutputValidator
         HashSet<string> Resolving,
         int Depth)
     {
-        public ValidationContext Descend() => this with { Depth = Depth + 1 };
+        public ValidationContext DescendProgressing() =>
+            new(SchemaRoot, Diagnostics, [], Depth + 1);
 
         public ValidationContext DescendWithRef(string refValue) =>
             new(SchemaRoot, Diagnostics, [..Resolving, refValue], Depth + 1);
@@ -49,13 +50,14 @@ public sealed class JsonSchemaValidator : IOutputValidator
     private static List<ValidationDiagnostic> PreflightCheck(JsonObject rootSchema)
     {
         var issues = new List<ValidationDiagnostic>();
-        PreflightWalk(rootSchema, "", issues, [], 0);
+        var checkedRefs = new HashSet<string>();
+        PreflightWalk(rootSchema, "", issues, [], checkedRefs, 0);
         return issues;
     }
 
     private static void PreflightWalk(
         JsonNode node, string schemaPath, List<ValidationDiagnostic> issues,
-        HashSet<string> resolving, int depth)
+        HashSet<string> resolving, HashSet<string> checkedRefs, int depth)
     {
         if (depth > MaxDepth)
         {
@@ -71,11 +73,11 @@ public sealed class JsonSchemaValidator : IOutputValidator
 
         if (obj.TryGetPropertyValue("$ref", out var refNode))
         {
-            PreflightRef(obj, refNode, schemaPath, issues, resolving, depth);
+            PreflightRef(obj, refNode, schemaPath, issues, resolving, checkedRefs, depth);
             return;
         }
 
-        PreflightChildren(obj, schemaPath, issues, resolving, depth);
+        PreflightChildren(obj, schemaPath, issues, resolving, checkedRefs, depth);
     }
 
     private static void CheckUnsupportedKeywords(
@@ -93,7 +95,8 @@ public sealed class JsonSchemaValidator : IOutputValidator
 
     private static void PreflightRef(
         JsonObject obj, JsonNode? refNode, string schemaPath,
-        List<ValidationDiagnostic> issues, HashSet<string> resolving, int depth)
+        List<ValidationDiagnostic> issues, HashSet<string> resolving,
+        HashSet<string> checkedRefs, int depth)
     {
         var refValue = refNode?.GetValue<string>() ?? "";
         if (!refValue.StartsWith("#/", StringComparison.Ordinal) && refValue != "#")
@@ -116,6 +119,9 @@ public sealed class JsonSchemaValidator : IOutputValidator
             return;
         }
 
+        if (checkedRefs.Contains(refValue))
+            return;
+
         var root = FindRoot(obj);
         var resolved = ResolveLocalRef(root, refValue);
         if (resolved is null)
@@ -128,49 +134,51 @@ public sealed class JsonSchemaValidator : IOutputValidator
         }
         else
         {
+            checkedRefs.Add(refValue);
             var tracking = new HashSet<string>(resolving) { refValue };
-            PreflightWalk(resolved, schemaPath, issues, tracking, depth + 1);
+            PreflightWalk(resolved, schemaPath, issues, tracking, checkedRefs, depth + 1);
         }
     }
 
     private static void PreflightChildren(
         JsonObject obj, string schemaPath, List<ValidationDiagnostic> issues,
-        HashSet<string> resolving, int depth)
+        HashSet<string> resolving, HashSet<string> checkedRefs, int depth)
     {
         if (obj.TryGetPropertyValue("properties", out var props) && props is JsonObject propsObj)
         {
             foreach (var (name, value) in propsObj.Where(p => p.Value is not null))
-                PreflightWalk(value!, $"{schemaPath}/properties/{EscapePointer(name)}", issues, resolving, depth + 1);
+                PreflightWalk(value!, $"{schemaPath}/properties/{EscapePointer(name)}", issues, [], checkedRefs, depth + 1);
         }
 
         if (obj.TryGetPropertyValue("items", out var items) && items is not null)
-            PreflightWalk(items, $"{schemaPath}/items", issues, resolving, depth + 1);
+            PreflightWalk(items, $"{schemaPath}/items", issues, [], checkedRefs, depth + 1);
 
         if (obj.TryGetPropertyValue("anyOf", out var anyOfNode) && anyOfNode is JsonArray anyOfArr)
         {
             for (int i = 0; i < anyOfArr.Count; i++)
             {
                 if (anyOfArr[i] is { } branch)
-                    PreflightWalk(branch, $"{schemaPath}/anyOf/{i}", issues, resolving, depth + 1);
+                    PreflightWalk(branch, $"{schemaPath}/anyOf/{i}", issues, resolving, checkedRefs, depth + 1);
             }
         }
 
         if (obj.TryGetPropertyValue("additionalProperties", out var ap) && ap is JsonObject apObj)
-            PreflightWalk(apObj, $"{schemaPath}/additionalProperties", issues, resolving, depth + 1);
+            PreflightWalk(apObj, $"{schemaPath}/additionalProperties", issues, [], checkedRefs, depth + 1);
 
-        WalkDefinitionsPreflight(obj, "$defs", schemaPath, issues, resolving, depth);
-        WalkDefinitionsPreflight(obj, "definitions", schemaPath, issues, resolving, depth);
+        WalkDefinitionsPreflight(obj, "$defs", schemaPath, issues, resolving, checkedRefs, depth);
+        WalkDefinitionsPreflight(obj, "definitions", schemaPath, issues, resolving, checkedRefs, depth);
     }
 
     private static void WalkDefinitionsPreflight(
         JsonObject obj, string keyword, string schemaPath,
-        List<ValidationDiagnostic> issues, HashSet<string> resolving, int depth)
+        List<ValidationDiagnostic> issues, HashSet<string> resolving,
+        HashSet<string> checkedRefs, int depth)
     {
         if (!obj.TryGetPropertyValue(keyword, out var defs) || defs is not JsonObject defsObj)
             return;
 
         foreach (var (name, value) in defsObj.Where(d => d.Value is not null))
-            PreflightWalk(value!, $"{schemaPath}/{keyword}/{EscapePointer(name)}", issues, resolving, depth + 1);
+            PreflightWalk(value!, $"{schemaPath}/{keyword}/{EscapePointer(name)}", issues, resolving, checkedRefs, depth + 1);
     }
 
     private static void ValidateNode(
@@ -188,20 +196,16 @@ public sealed class JsonSchemaValidator : IOutputValidator
         if (schema.TryGetPropertyValue("$ref", out var refNode))
         {
             var refValue = refNode?.GetValue<string>() ?? "";
-            if (ctx.Resolving.Contains(refValue))
-                return;
-
-            var resolved = ResolveLocalRef(ctx.SchemaRoot, refValue);
-            if (resolved is JsonObject resolvedObj)
-                ValidateNode(instance, resolvedObj, instancePath, schemaPath, ctx.DescendWithRef(refValue));
-            return;
+            if (!ctx.Resolving.Contains(refValue))
+            {
+                var resolved = ResolveLocalRef(ctx.SchemaRoot, refValue);
+                if (resolved is JsonObject resolvedObj)
+                    ValidateNode(instance, resolvedObj, instancePath, schemaPath, ctx.DescendWithRef(refValue));
+            }
         }
 
         if (schema.TryGetPropertyValue("anyOf", out var anyOfNode) && anyOfNode is JsonArray anyOfArr)
-        {
             ValidateAnyOf(instance, anyOfArr, instancePath, schemaPath, ctx);
-            return;
-        }
 
         ValidateType(instance, schema, instancePath, schemaPath, ctx.Diagnostics);
         ValidateEnum(instance, schema, instancePath, schemaPath, ctx.Diagnostics);
@@ -211,7 +215,7 @@ public sealed class JsonSchemaValidator : IOutputValidator
         {
             ValidateRequired(instance, schema, instancePath, schemaPath, ctx.Diagnostics);
             ValidateProperties(instance, schema, instancePath, schemaPath, ctx);
-            ValidateAdditionalProperties(instance, schema, instancePath, schemaPath, ctx.Diagnostics);
+            ValidateAdditionalProperties(instance, schema, instancePath, schemaPath, ctx);
         }
 
         if (instance.ValueKind == JsonValueKind.Array)
@@ -287,23 +291,13 @@ public sealed class JsonSchemaValidator : IOutputValidator
         if (!schema.TryGetPropertyValue("enum", out var enumNode) || enumNode is not JsonArray enumArr)
             return;
 
-        var instanceJson = instance.GetRawText();
-        bool found = enumArr.Any(e =>
-        {
-            if (e is null)
-                return instance.ValueKind == JsonValueKind.Null;
-            return e.ToJsonString() == instanceJson
-                || (instance.ValueKind == JsonValueKind.String
-                    && e is JsonValue v
-                    && v.TryGetValue<string>(out var s)
-                    && s == instance.GetString());
-        });
+        bool found = enumArr.Any(e => JsonSemanticEquality.ElementEqualsNode(instance, e));
 
         if (!found)
         {
             var display = instance.ValueKind == JsonValueKind.String
                 ? $"'{instance.GetString()}'"
-                : instanceJson;
+                : instance.GetRawText();
             diagnostics.Add(new ValidationDiagnostic(
                 instancePath,
                 $"Value {display} is not one of the allowed enum values.",
@@ -320,26 +314,13 @@ public sealed class JsonSchemaValidator : IOutputValidator
         if (!schema.TryGetPropertyValue("const", out var constNode))
             return;
 
-        var instanceJson = instance.GetRawText();
-        bool match;
-        if (constNode is null)
-        {
-            match = instance.ValueKind == JsonValueKind.Null;
-        }
-        else
-        {
-            match = constNode.ToJsonString() == instanceJson
-                || (instance.ValueKind == JsonValueKind.String
-                    && constNode is JsonValue v
-                    && v.TryGetValue<string>(out var s)
-                    && s == instance.GetString());
-        }
+        bool match = JsonSemanticEquality.ElementEqualsNode(instance, constNode);
 
         if (!match)
         {
             var display = instance.ValueKind == JsonValueKind.String
                 ? $"'{instance.GetString()}'"
-                : instanceJson;
+                : instance.GetRawText();
             diagnostics.Add(new ValidationDiagnostic(
                 instancePath,
                 $"Value {display} does not match the required const.",
@@ -392,36 +373,43 @@ public sealed class JsonSchemaValidator : IOutputValidator
                 propValue, propSchemaObj,
                 $"{instancePath}/{EscapePointer(name)}",
                 $"{schemaPath}/properties/{EscapePointer(name)}",
-                ctx.Descend());
+                ctx.DescendProgressing());
         }
     }
 
     private static void ValidateAdditionalProperties(
         JsonElement instance, JsonObject schema,
         string instancePath, string schemaPath,
-        List<ValidationDiagnostic> diagnostics)
+        ValidationContext ctx)
     {
         if (!schema.TryGetPropertyValue("additionalProperties", out var apNode))
             return;
 
+        var defined = schema.TryGetPropertyValue("properties", out var propsNode)
+            && propsNode is JsonObject propsObj
+            ? propsObj.Select(p => p.Key).ToHashSet(StringComparer.Ordinal)
+            : new HashSet<string>(StringComparer.Ordinal);
+
         if (apNode is JsonValue apVal && !apVal.GetValue<bool>())
         {
-            var defined = schema.TryGetPropertyValue("properties", out var propsNode)
-                && propsNode is JsonObject propsObj
-                ? propsObj.Select(p => p.Key).ToHashSet(StringComparer.Ordinal)
-                : new HashSet<string>(StringComparer.Ordinal);
-
-            var extras = instance.EnumerateObject()
-                .Select(p => p.Name)
-                .Where(name => !defined.Contains(name));
-
-            foreach (var name in extras)
+            foreach (var name in instance.EnumerateObject().Select(p => p.Name).Where(n => !defined.Contains(n)))
             {
-                diagnostics.Add(new ValidationDiagnostic(
+                ctx.Diagnostics.Add(new ValidationDiagnostic(
                     $"{instancePath}/{EscapePointer(name)}",
                     $"Additional property '{name}' is not allowed.",
                     $"{schemaPath}/additionalProperties",
                     "additionalProperties"));
+            }
+        }
+        else if (apNode is JsonObject apSchemaObj)
+        {
+            foreach (var prop in instance.EnumerateObject().Where(p => !defined.Contains(p.Name)))
+            {
+                ValidateNode(
+                    prop.Value, apSchemaObj,
+                    $"{instancePath}/{EscapePointer(prop.Name)}",
+                    $"{schemaPath}/additionalProperties",
+                    ctx.DescendProgressing());
             }
         }
     }
@@ -441,7 +429,7 @@ public sealed class JsonSchemaValidator : IOutputValidator
                 element, itemsObj,
                 $"{instancePath}/{index}",
                 $"{schemaPath}/items",
-                ctx.Descend());
+                ctx.DescendProgressing());
             index++;
         }
     }
@@ -516,7 +504,7 @@ public sealed class JsonSchemaValidator : IOutputValidator
                 if (!obj.TryGetPropertyValue(segment, out current))
                     return null;
             }
-            else if (current is JsonArray arr && int.TryParse(segment, out var idx) && idx < arr.Count)
+            else if (current is JsonArray arr && int.TryParse(segment, out var idx) && idx >= 0 && idx < arr.Count)
             {
                 current = arr[idx];
             }
@@ -564,7 +552,7 @@ public sealed class JsonSchemaValidator : IOutputValidator
         "object" => JsonValueKind.Object,
         "array" => JsonValueKind.Array,
         "string" => JsonValueKind.String,
-        TypeBoolean => null, // handled via True/False
+        TypeBoolean => null,
         "null" => JsonValueKind.Null,
         _ => null
     };

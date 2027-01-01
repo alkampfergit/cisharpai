@@ -691,4 +691,455 @@ public class JsonSchemaValidatorTests
         var apDiag = result.First(d => d.Keyword == "additionalProperties");
         Assert.That(apDiag.InstancePath, Is.EqualTo("/customer/phone"));
     }
+
+    // ===== Finding-to-Test Map =====
+    // F1 (Progressing recursion vs non-progressing cycles):
+    //   ProgressingRecursion_FiniteChildren_NoDiagnostics
+    //   ProgressingRecursion_InvalidNestedChild_Reports
+    //   ProgressingRecursion_NotFlaggedAtPreflight
+    //   MutualAliasLoop_DetectedAtPreflight
+    // F2 (AnyOf sibling constraints):
+    //   AnyOfWithSiblingRequired_EnforcesRequired
+    //   AnyOfWithSiblingRequired_ValidInstance_NoDiagnostics
+    // F3 ($ref sibling constraints):
+    //   RefWithSiblingRequired_EnforcesSiblingRequired
+    //   RefWithSiblingRequired_ValidInstance_NoDiagnostics
+    // F4 (Semantic JSON equality):
+    //   EnumIntegerMatchesDecimalEquivalent
+    //   EnumSmallExponentDoesNotMatchZero
+    //   ConstIntegerMatchesDecimalEquivalent
+    //   EnumReorderedObjectMatches
+    //   EnumDifferentArrayOrderDoesNotMatch
+    // F5 (Schema-valued additionalProperties):
+    //   AdditionalPropertiesSchema_ValidExtra_NoDiagnostics
+    //   AdditionalPropertiesSchema_InvalidExtra_Reports
+    //   AdditionalPropertiesSchema_MultipleExtras_ProperPaths
+    // F6 (Negative array pointer indices):
+    //   NegativeArrayIndex_InRef_ReportsUnresolvedAtPreflight
+
+    // ===== F1: Progressing recursion =====
+
+    [Test]
+    public void ProgressingRecursion_FiniteChildren_NoDiagnostics()
+    {
+        var schema = """
+            {
+                "type": "object",
+                "properties": {
+                    "name": { "type": "string" },
+                    "children": {
+                        "type": "array",
+                        "items": { "$ref": "#/$defs/TreeNode" }
+                    }
+                },
+                "required": ["name"],
+                "$defs": {
+                    "TreeNode": {
+                        "type": "object",
+                        "properties": {
+                            "name": { "type": "string" },
+                            "children": {
+                                "type": "array",
+                                "items": { "$ref": "#/$defs/TreeNode" }
+                            }
+                        },
+                        "required": ["name"]
+                    }
+                }
+            }
+            """;
+        var json = """
+            {
+                "name": "root",
+                "children": [
+                    {
+                        "name": "child1",
+                        "children": [
+                            { "name": "grandchild", "children": [] }
+                        ]
+                    }
+                ]
+            }
+            """;
+        var result = Validate(json, schema);
+        Assert.That(result, Is.Empty);
+    }
+
+    [Test]
+    public void ProgressingRecursion_InvalidNestedChild_Reports()
+    {
+        var schema = """
+            {
+                "type": "object",
+                "properties": {
+                    "name": { "type": "string" },
+                    "children": {
+                        "type": "array",
+                        "items": { "$ref": "#/$defs/TreeNode" }
+                    }
+                },
+                "required": ["name"],
+                "$defs": {
+                    "TreeNode": {
+                        "type": "object",
+                        "properties": {
+                            "name": { "type": "string" },
+                            "children": {
+                                "type": "array",
+                                "items": { "$ref": "#/$defs/TreeNode" }
+                            }
+                        },
+                        "required": ["name"]
+                    }
+                }
+            }
+            """;
+        var json = """
+            {
+                "name": "root",
+                "children": [
+                    {
+                        "name": 123,
+                        "children": []
+                    }
+                ]
+            }
+            """;
+        var result = Validate(json, schema);
+
+        Assert.That(result, Has.Count.GreaterThanOrEqualTo(1));
+        var typeDiag = result.First(d => d.Keyword == "type");
+        Assert.That(typeDiag.InstancePath, Is.EqualTo("/children/0/name"));
+    }
+
+    [Test]
+    public void ProgressingRecursion_NotFlaggedAtPreflight()
+    {
+        var schema = """
+            {
+                "type": "object",
+                "properties": {
+                    "name": { "type": "string" },
+                    "children": {
+                        "type": "array",
+                        "items": { "$ref": "#/$defs/TreeNode" }
+                    }
+                },
+                "required": ["name"],
+                "$defs": {
+                    "TreeNode": {
+                        "type": "object",
+                        "properties": {
+                            "name": { "type": "string" },
+                            "children": {
+                                "type": "array",
+                                "items": { "$ref": "#/$defs/TreeNode" }
+                            }
+                        },
+                        "required": ["name"]
+                    }
+                }
+            }
+            """;
+        var json = """{ "name": "leaf", "children": [] }""";
+        var result = Validate(json, schema);
+
+        Assert.That(result.Any(d => d.Message.Contains("cycle", StringComparison.OrdinalIgnoreCase)), Is.False,
+            "Progressing recursion should not be flagged as a cycle");
+        Assert.That(result.Any(d => d.Message.Contains("depth", StringComparison.OrdinalIgnoreCase)), Is.False,
+            "Progressing recursion should not hit the depth limit");
+    }
+
+    [Test]
+    public void MutualAliasLoop_DetectedAtPreflight()
+    {
+        var schema = """
+            {
+                "type": "object",
+                "properties": {
+                    "value": { "$ref": "#/$defs/A" }
+                },
+                "$defs": {
+                    "A": { "$ref": "#/$defs/B" },
+                    "B": { "$ref": "#/$defs/C" },
+                    "C": { "$ref": "#/$defs/A" }
+                }
+            }
+            """;
+        var json = """{ "value": {} }""";
+        var result = Validate(json, schema);
+
+        Assert.That(result, Has.Count.GreaterThanOrEqualTo(1));
+        Assert.That(result.Any(d => d.Message.Contains("cycle", StringComparison.OrdinalIgnoreCase)), Is.True);
+    }
+
+    // ===== F2: AnyOf sibling constraints =====
+
+    [Test]
+    public void AnyOfWithSiblingRequired_EnforcesRequired()
+    {
+        var schema = """
+            {
+                "type": "object",
+                "properties": {
+                    "mode": { "type": "string" }
+                },
+                "required": ["mode", "extra"],
+                "anyOf": [
+                    { "properties": { "x": { "type": "integer" } } },
+                    { "properties": { "y": { "type": "string" } } }
+                ]
+            }
+            """;
+        var json = """{ "mode": "test", "x": 1 }""";
+        var result = Validate(json, schema);
+
+        Assert.That(result.Any(d => d.Keyword == "required" && d.Message.Contains("extra")), Is.True,
+            "Sibling required must be enforced alongside anyOf");
+    }
+
+    [Test]
+    public void AnyOfWithSiblingRequired_ValidInstance_NoDiagnostics()
+    {
+        var schema = """
+            {
+                "type": "object",
+                "properties": {
+                    "mode": { "type": "string" },
+                    "extra": { "type": "string" }
+                },
+                "required": ["mode", "extra"],
+                "anyOf": [
+                    { "properties": { "x": { "type": "integer" } } },
+                    { "properties": { "y": { "type": "string" } } }
+                ]
+            }
+            """;
+        var json = """{ "mode": "test", "extra": "ok", "x": 1 }""";
+        var result = Validate(json, schema);
+
+        Assert.That(result.Where(d => d.Keyword == "required"), Is.Empty);
+    }
+
+    // ===== F3: $ref sibling constraints =====
+
+    [Test]
+    public void RefWithSiblingRequired_EnforcesSiblingRequired()
+    {
+        var schema = """
+            {
+                "type": "object",
+                "properties": {
+                    "data": {
+                        "$ref": "#/$defs/Payload",
+                        "required": ["id"]
+                    }
+                },
+                "required": ["data"],
+                "$defs": {
+                    "Payload": {
+                        "type": "object",
+                        "properties": {
+                            "id": { "type": "string" },
+                            "value": { "type": "integer" }
+                        }
+                    }
+                }
+            }
+            """;
+        var json = """{ "data": { "value": 42 } }""";
+        var result = Validate(json, schema);
+
+        Assert.That(result.Any(d => d.Keyword == "required" && d.Message.Contains("id")), Is.True,
+            "Sibling required on $ref node must be enforced");
+    }
+
+    [Test]
+    public void RefWithSiblingRequired_ValidInstance_NoDiagnostics()
+    {
+        var schema = """
+            {
+                "type": "object",
+                "properties": {
+                    "data": {
+                        "$ref": "#/$defs/Payload",
+                        "required": ["id"]
+                    }
+                },
+                "required": ["data"],
+                "$defs": {
+                    "Payload": {
+                        "type": "object",
+                        "properties": {
+                            "id": { "type": "string" },
+                            "value": { "type": "integer" }
+                        }
+                    }
+                }
+            }
+            """;
+        var json = """{ "data": { "id": "abc", "value": 42 } }""";
+        var result = Validate(json, schema);
+        Assert.That(result, Is.Empty);
+    }
+
+    // ===== F4: Semantic JSON equality =====
+
+    [Test]
+    public void EnumIntegerMatchesDecimalEquivalent()
+    {
+        var schema = """
+            { "type": "object", "properties": { "v": { "type": "number", "enum": [1] } }, "required": ["v"] }
+            """;
+        var json = """{ "v": 1.0 }""";
+        var result = Validate(json, schema);
+        Assert.That(result, Is.Empty, "1 and 1.0 are the same number");
+    }
+
+    [Test]
+    public void EnumSmallExponentDoesNotMatchZero()
+    {
+        var schema = """
+            { "type": "object", "properties": { "v": { "type": "number", "enum": [1e-29] } }, "required": ["v"] }
+            """;
+        var json = """{ "v": 0 }""";
+        var result = Validate(json, schema);
+        Assert.That(result.Any(d => d.Keyword == "enum"), Is.True, "1e-29 and 0 are different numbers");
+    }
+
+    [Test]
+    public void ConstIntegerMatchesDecimalEquivalent()
+    {
+        var schema = """
+            { "type": "object", "properties": { "v": { "type": "number", "const": 1 } }, "required": ["v"] }
+            """;
+        var json = """{ "v": 1.0 }""";
+        var result = Validate(json, schema);
+        Assert.That(result, Is.Empty, "const 1 should match instance 1.0");
+    }
+
+    [Test]
+    public void EnumReorderedObjectMatches()
+    {
+        var schema = """
+            {
+                "type": "object",
+                "properties": {
+                    "v": { "enum": [{"a": 1, "b": 2}] }
+                },
+                "required": ["v"]
+            }
+            """;
+        var json = """{ "v": {"b": 2, "a": 1} }""";
+        var result = Validate(json, schema);
+        Assert.That(result, Is.Empty, "Reordered object properties should match semantically");
+    }
+
+    [Test]
+    public void EnumDifferentArrayOrderDoesNotMatch()
+    {
+        var schema = """
+            {
+                "type": "object",
+                "properties": {
+                    "v": { "enum": [[1, 2]] }
+                },
+                "required": ["v"]
+            }
+            """;
+        var json = """{ "v": [2, 1] }""";
+        var result = Validate(json, schema);
+        Assert.That(result.Any(d => d.Keyword == "enum"), Is.True, "Array order matters");
+    }
+
+    // ===== F5: Schema-valued additionalProperties =====
+
+    [Test]
+    public void AdditionalPropertiesSchema_ValidExtra_NoDiagnostics()
+    {
+        var schema = """
+            {
+                "type": "object",
+                "properties": {
+                    "name": { "type": "string" }
+                },
+                "required": ["name"],
+                "additionalProperties": { "type": "string" }
+            }
+            """;
+        var json = """{ "name": "test", "extra": "ok" }""";
+        var result = Validate(json, schema);
+        Assert.That(result, Is.Empty);
+    }
+
+    [Test]
+    public void AdditionalPropertiesSchema_InvalidExtra_Reports()
+    {
+        var schema = """
+            {
+                "type": "object",
+                "properties": {
+                    "name": { "type": "string" }
+                },
+                "required": ["name"],
+                "additionalProperties": { "type": "string" }
+            }
+            """;
+        var json = """{ "name": "test", "count": 42 }""";
+        var result = Validate(json, schema);
+
+        Assert.That(result, Has.Count.GreaterThanOrEqualTo(1));
+        var typeDiag = result.First(d => d.Keyword == "type");
+        Assert.Multiple(() =>
+        {
+            Assert.That(typeDiag.InstancePath, Is.EqualTo("/count"));
+            Assert.That(typeDiag.SchemaPath, Does.Contain("additionalProperties"));
+        });
+    }
+
+    [Test]
+    public void AdditionalPropertiesSchema_MultipleExtras_ProperPaths()
+    {
+        var schema = """
+            {
+                "type": "object",
+                "properties": {
+                    "id": { "type": "string" }
+                },
+                "required": ["id"],
+                "additionalProperties": { "type": "integer" }
+            }
+            """;
+        var json = """{ "id": "x", "a": "not-int", "b": "also-not" }""";
+        var result = Validate(json, schema);
+
+        Assert.That(result, Has.Count.GreaterThanOrEqualTo(2));
+        var paths = result.Where(d => d.Keyword == "type").Select(d => d.InstancePath).ToList();
+        Assert.That(paths, Does.Contain("/a"));
+        Assert.That(paths, Does.Contain("/b"));
+    }
+
+    // ===== F6: Negative array pointer indices =====
+
+    [Test]
+    public void NegativeArrayIndex_InRef_ReportsUnresolvedAtPreflight()
+    {
+        var schema = """
+            {
+                "type": "object",
+                "properties": {
+                    "value": { "$ref": "#/anyOf/-1" }
+                },
+                "anyOf": [
+                    { "type": "string" }
+                ]
+            }
+            """;
+        var json = """{ "value": "test" }""";
+        var result = Validate(json, schema);
+
+        Assert.That(result, Has.Count.GreaterThanOrEqualTo(1));
+        Assert.That(result.Any(d => d.Message.Contains("cannot be resolved")), Is.True,
+            "Negative index should return unresolved-reference diagnostic");
+    }
 }
