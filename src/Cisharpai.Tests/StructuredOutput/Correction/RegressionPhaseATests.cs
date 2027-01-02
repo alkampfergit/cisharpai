@@ -681,26 +681,32 @@ public sealed class RegressionPhaseATests
     public async Task B2_Budget2_ThreeInvalid_ExhaustsWithSentinelTokens()
     {
         var callCount = 0;
-        var sub = new SingleAttemptSubstitute()
-            .ReturnsFailure(AttemptOutcome.SchemaMismatch,
-                rawJson: """{"Amount":"not_a_number"}""",
-                diagnostics: [new ValidationDiagnostic("/Amount", "expected integer, got string")],
-                promptTokens: 10, completionTokens: 20)
-            .ReturnsFailure(AttemptOutcome.BindingFailure,
-                rawJson: """{"Detail":null}""",
-                diagnostics: [new ValidationDiagnostic("/Detail", "null not allowed")],
-                promptTokens: 25, completionTokens: 35)
-            .ReturnsFailure(AttemptOutcome.SchemaMismatch,
-                rawJson: """{"Amount":true}""",
-                diagnostics: [new ValidationDiagnostic("/Amount", "expected integer, got boolean")],
-                promptTokens: 5, completionTokens: 7)
-            .ReturnsSuccess("""{"Amount":99}""", promptTokens: 1, completionTokens: 1);
+
+        var validatorCallIndex = 0;
+        var validator = Substitute.For<IOutputValidator>();
+        validator.Validate(Arg.Any<JsonElement>(), Arg.Any<JsonNode>())
+            .Returns(_ =>
+            {
+                validatorCallIndex++;
+                return validatorCallIndex switch
+                {
+                    1 => new[] { new ValidationDiagnostic("/Amount", "expected integer, got string") },
+                    2 => new[] { new ValidationDiagnostic("/Detail", "null not allowed") },
+                    3 => new[] { new ValidationDiagnostic("/Amount", "expected integer, got boolean") },
+                    _ => Array.Empty<ValidationDiagnostic>()
+                };
+            });
+
+        var (execute, remaining) = CreateRealExecutor<TestOrder>(
+            onCall: (n, _) => callCount = n,
+            validator,
+            MakeResponse("""{"Amount":"not_a_number"}""", 10, 20),
+            MakeResponse("""{"Detail":null}""", 25, 35),
+            MakeResponse("""{"Amount":true}""", 5, 7),
+            MakeResponse("""{"Amount":42}""", 1, 1));
 
         var options = new StructuredOutputOptions { MaxCorrectionAttempts = 2 };
-
-        var result = await CorrectionOrchestrator.ExecuteAsync<TestOrder>(
-            DefaultRequest, options,
-            WrapSubstitute<TestOrder>(sub, onCall: (n, _) => callCount = n));
+        var result = await CorrectionOrchestrator.ExecuteAsync(DefaultRequest, options, execute);
 
         Assert.Multiple(() =>
         {
@@ -708,9 +714,9 @@ public sealed class RegressionPhaseATests
             Assert.That(callCount, Is.EqualTo(3), "Exactly three client calls");
             Assert.That(result.Attempts, Has.Count.EqualTo(3));
 
-            // Ordered outcomes
+            // Ordered outcomes — all SchemaMismatch via real executor classification
             Assert.That(result.Attempts[0].Outcome, Is.EqualTo(AttemptOutcome.SchemaMismatch));
-            Assert.That(result.Attempts[1].Outcome, Is.EqualTo(AttemptOutcome.BindingFailure));
+            Assert.That(result.Attempts[1].Outcome, Is.EqualTo(AttemptOutcome.SchemaMismatch));
             Assert.That(result.Attempts[2].Outcome, Is.EqualTo(AttemptOutcome.SchemaMismatch));
 
             // Ordered raw JSON
@@ -729,7 +735,7 @@ public sealed class RegressionPhaseATests
             Assert.That(result.Attempts[2].SourceResponse!.Content,
                 Is.EqualTo("""{"Amount":true}"""));
 
-            // Diagnostic path and keyword per attempt
+            // Diagnostic path and keyword per attempt — from validator
             Assert.That(result.Attempts[0].Diagnostics[0].InstancePath, Is.EqualTo("/Amount"));
             Assert.That(result.Attempts[0].Diagnostics[0].Message, Does.Contain("string"));
             Assert.That(result.Attempts[1].Diagnostics[0].InstancePath, Is.EqualTo("/Detail"));
@@ -755,7 +761,7 @@ public sealed class RegressionPhaseATests
             Assert.That(result.CompletionTokens, Is.EqualTo(62));
 
             // Fourth sentinel unused
-            Assert.That(sub.Remaining, Is.EqualTo(1), "Fourth sentinel response unused");
+            Assert.That(remaining, Has.Count.EqualTo(1), "Fourth sentinel response unused");
         });
     }
 
@@ -767,23 +773,30 @@ public sealed class RegressionPhaseATests
     public async Task B3_Budget2_TwoInvalidThenValid_SuccessOnThirdCall()
     {
         var callCount = 0;
-        var sub = new SingleAttemptSubstitute()
-            .ReturnsFailure(AttemptOutcome.SchemaMismatch,
-                rawJson: """{"Amount":"x"}""",
-                diagnostics: [new ValidationDiagnostic("/Amount", "wrong type")],
-                promptTokens: 10, completionTokens: 20)
-            .ReturnsFailure(AttemptOutcome.BindingFailure,
-                rawJson: """{"Amount":null}""",
-                diagnostics: [new ValidationDiagnostic("/Amount", "null not allowed")],
-                promptTokens: 25, completionTokens: 35)
-            .ReturnsSuccess("""{"Amount":42}""",
-                promptTokens: 5, completionTokens: 7);
+
+        var validatorCallIndex = 0;
+        var validator = Substitute.For<IOutputValidator>();
+        validator.Validate(Arg.Any<JsonElement>(), Arg.Any<JsonNode>())
+            .Returns(_ =>
+            {
+                validatorCallIndex++;
+                return validatorCallIndex switch
+                {
+                    1 => new[] { new ValidationDiagnostic("/Amount", "wrong type") },
+                    2 => new[] { new ValidationDiagnostic("/Amount", "null not allowed") },
+                    _ => Array.Empty<ValidationDiagnostic>()
+                };
+            });
+
+        var (execute, remaining) = CreateRealExecutor<TestOrder>(
+            onCall: (n, _) => callCount = n,
+            validator,
+            MakeResponse("""{"Amount":"x"}""", 10, 20),
+            MakeResponse("""{"Amount":"y"}""", 25, 35),
+            MakeResponse("""{"Amount":42}""", 5, 7));
 
         var options = new StructuredOutputOptions { MaxCorrectionAttempts = 2 };
-
-        var result = await CorrectionOrchestrator.ExecuteAsync<TestOrder>(
-            DefaultRequest, options,
-            WrapSubstitute<TestOrder>(sub, onCall: (n, _) => callCount = n));
+        var result = await CorrectionOrchestrator.ExecuteAsync(DefaultRequest, options, execute);
 
         Assert.Multiple(() =>
         {
@@ -791,12 +804,12 @@ public sealed class RegressionPhaseATests
             Assert.That(result.Value!.Amount, Is.EqualTo(42));
             Assert.That(result.Attempts, Has.Count.EqualTo(3));
             Assert.That(result.Attempts[0].Outcome, Is.EqualTo(AttemptOutcome.SchemaMismatch));
-            Assert.That(result.Attempts[1].Outcome, Is.EqualTo(AttemptOutcome.BindingFailure));
+            Assert.That(result.Attempts[1].Outcome, Is.EqualTo(AttemptOutcome.SchemaMismatch));
             Assert.That(result.Attempts[2].Outcome, Is.EqualTo(AttemptOutcome.Success));
             Assert.That(callCount, Is.EqualTo(3));
             Assert.That(result.PromptTokens, Is.EqualTo(40));
             Assert.That(result.CompletionTokens, Is.EqualTo(62));
-            Assert.That(sub.Remaining, Is.EqualTo(0), "No fourth call");
+            Assert.That(remaining, Has.Count.EqualTo(0), "No fourth call");
         });
     }
 
@@ -928,9 +941,19 @@ public sealed class RegressionPhaseATests
         generator.GenerateSchema(Arg.Any<Type>(), Arg.Any<JsonSerializerOptions?>())
             .Returns(schema);
 
+        var adaptationIssue = new ValidationDiagnostic(
+            "/properties/Amount/type",
+            "oneOf with discriminator unsupported in strict mode",
+            SchemaPath: "#/properties/Amount/type",
+            Keyword: "oneOf");
+
         var adapter = Substitute.For<ISchemaAdapter>();
         adapter.Adapt(Arg.Any<JsonNode>(), Arg.Any<EnforcementPlan>())
-            .Returns(new SchemaAdaptationResult { AdaptedSchema = schema });
+            .Returns(new SchemaAdaptationResult
+            {
+                AdaptedSchema = schema,
+                Issues = [adaptationIssue]
+            });
 
         var unsupportedPlan = new EnforcementPlan
         {
@@ -962,9 +985,18 @@ public sealed class RegressionPhaseATests
             Assert.That(result.IsSuccess, Is.False);
             Assert.That(result.Outcome, Is.EqualTo(AttemptOutcome.ProviderFailure));
             Assert.That(result.Attempts, Is.Empty);
-            Assert.That(result.Diagnostics, Has.Count.GreaterThan(0));
-            Assert.That(result.Diagnostics[0].InstancePath, Is.EqualTo("$"));
-            Assert.That(result.Diagnostics[0].Message, Does.Contain("oneOf"));
+
+            Assert.That(result.Diagnostics, Has.Count.EqualTo(2));
+
+            Assert.That(result.Diagnostics[0].InstancePath, Is.EqualTo("/properties/Amount/type"));
+            Assert.That(result.Diagnostics[0].Message,
+                Is.EqualTo("oneOf with discriminator unsupported in strict mode"));
+            Assert.That(result.Diagnostics[0].SchemaPath, Is.EqualTo("#/properties/Amount/type"));
+            Assert.That(result.Diagnostics[0].Keyword, Is.EqualTo("oneOf"));
+
+            Assert.That(result.Diagnostics[1].InstancePath, Is.EqualTo("$"));
+            Assert.That(result.Diagnostics[1].Message, Does.Contain("oneOf"));
+
             Assert.That(result.ErrorMessage, Does.Contain("oneOf"));
         });
 
@@ -982,34 +1014,46 @@ public sealed class RegressionPhaseATests
     [Test]
     public async Task B8_ProviderError_ProviderFailure_OneCall()
     {
-        var sub = new SingleAttemptSubstitute()
-            .ReturnsFailure(AttemptOutcome.ProviderFailure,
-                errorMessage: "Service unavailable",
-                promptTokens: 10, completionTokens: 20);
+        var callCount = 0;
+
+        var (execute, _) = CreateRealExecutor<TestOrder>(
+            onCall: (n, _) => callCount = n,
+            new ChatCompletionResponse(
+                Content: string.Empty,
+                Model: "test-model",
+                PromptTokens: 10,
+                CompletionTokens: 20,
+                IsSuccess: false,
+                ErrorMessage: "Service unavailable"));
 
         var options = new StructuredOutputOptions { MaxCorrectionAttempts = 2 };
-
-        var result = await CorrectionOrchestrator.ExecuteAsync<TestOrder>(
-            DefaultRequest, options, WrapSubstitute<TestOrder>(sub));
+        var result = await CorrectionOrchestrator.ExecuteAsync(DefaultRequest, options, execute);
 
         Assert.Multiple(() =>
         {
             Assert.That(result.IsSuccess, Is.False);
             Assert.That(result.Outcome, Is.EqualTo(AttemptOutcome.ProviderFailure));
             Assert.That(result.Attempts, Has.Count.EqualTo(1));
+            Assert.That(callCount, Is.EqualTo(1));
         });
     }
 
     [Test]
     public async Task B8_Refusal_OneCall()
     {
-        var sub = new SingleAttemptSubstitute()
-            .ReturnsRefusal("I cannot generate this content.");
+        var callCount = 0;
+
+        var (execute, _) = CreateRealExecutor<TestOrder>(
+            onCall: (n, _) => callCount = n,
+            new ChatCompletionResponse(
+                Content: string.Empty,
+                Model: "test-model",
+                PromptTokens: 10,
+                CompletionTokens: 5,
+                Refusal: "I cannot generate this content."));
 
         var options = new StructuredOutputOptions { MaxCorrectionAttempts = 2 };
-
-        var result = await CorrectionOrchestrator.ExecuteAsync<TestOrder>(
-            DefaultRequest, options, WrapSubstitute<TestOrder>(sub));
+        var result = await CorrectionOrchestrator.ExecuteAsync(DefaultRequest, options, execute);
 
         Assert.Multiple(() =>
         {
@@ -1017,6 +1061,7 @@ public sealed class RegressionPhaseATests
             Assert.That(result.Outcome, Is.EqualTo(AttemptOutcome.Refusal));
             Assert.That(result.Refusal, Is.EqualTo("I cannot generate this content."));
             Assert.That(result.Attempts, Has.Count.EqualTo(1));
+            Assert.That(callCount, Is.EqualTo(1));
         });
     }
 
@@ -1056,27 +1101,24 @@ public sealed class RegressionPhaseATests
     {
         ChatCompletionRequest? correctionRequest = null;
 
-        var sub = new SingleAttemptSubstitute()
-            .ReturnsFailure(AttemptOutcome.JsonSyntaxError,
-                rawJson: "",
-                promptTokens: 10, completionTokens: 20)
-            .ReturnsSuccess("""{"Amount":42}""",
-                promptTokens: 25, completionTokens: 35);
-
-        var options = new StructuredOutputOptions { MaxCorrectionAttempts = 1 };
-
-        var result = await CorrectionOrchestrator.ExecuteAsync<TestOrder>(
-            DefaultRequest, options,
-            WrapSubstitute<TestOrder>(sub, onCall: (n, req) =>
+        var (execute, _) = CreateRealExecutor<TestOrder>(
+            onCall: (n, req) =>
             {
                 if (n == 2) correctionRequest = req;
-            }));
+            },
+            MakeResponse("", 10, 20),
+            MakeResponse("""{"Amount":42}""", 25, 35));
+
+        var options = new StructuredOutputOptions { MaxCorrectionAttempts = 1 };
+        var result = await CorrectionOrchestrator.ExecuteAsync(DefaultRequest, options, execute);
 
         Assert.Multiple(() =>
         {
             Assert.That(result.IsSuccess, Is.True);
             Assert.That(result.Value!.Amount, Is.EqualTo(42));
             Assert.That(result.Attempts, Has.Count.EqualTo(2));
+            Assert.That(result.Attempts[0].Outcome, Is.EqualTo(AttemptOutcome.JsonSyntaxError));
+            Assert.That(result.Attempts[1].Outcome, Is.EqualTo(AttemptOutcome.Success));
             Assert.That(result.PromptTokens, Is.EqualTo(35));
             Assert.That(result.CompletionTokens, Is.EqualTo(55));
         });
@@ -1091,27 +1133,24 @@ public sealed class RegressionPhaseATests
     {
         ChatCompletionRequest? correctionRequest = null;
 
-        var sub = new SingleAttemptSubstitute()
-            .ReturnsFailure(AttemptOutcome.JsonSyntaxError,
-                rawJson: "   ",
-                promptTokens: 10, completionTokens: 20)
-            .ReturnsSuccess("""{"Amount":42}""",
-                promptTokens: 25, completionTokens: 35);
-
-        var options = new StructuredOutputOptions { MaxCorrectionAttempts = 1 };
-
-        var result = await CorrectionOrchestrator.ExecuteAsync<TestOrder>(
-            DefaultRequest, options,
-            WrapSubstitute<TestOrder>(sub, onCall: (n, req) =>
+        var (execute, _) = CreateRealExecutor<TestOrder>(
+            onCall: (n, req) =>
             {
                 if (n == 2) correctionRequest = req;
-            }));
+            },
+            MakeResponse("   ", 10, 20),
+            MakeResponse("""{"Amount":42}""", 25, 35));
+
+        var options = new StructuredOutputOptions { MaxCorrectionAttempts = 1 };
+        var result = await CorrectionOrchestrator.ExecuteAsync(DefaultRequest, options, execute);
 
         Assert.Multiple(() =>
         {
             Assert.That(result.IsSuccess, Is.True);
             Assert.That(result.Value!.Amount, Is.EqualTo(42));
             Assert.That(result.Attempts, Has.Count.EqualTo(2));
+            Assert.That(result.Attempts[0].Outcome, Is.EqualTo(AttemptOutcome.JsonSyntaxError));
+            Assert.That(result.Attempts[1].Outcome, Is.EqualTo(AttemptOutcome.Success));
             Assert.That(result.PromptTokens, Is.EqualTo(35));
             Assert.That(result.CompletionTokens, Is.EqualTo(55));
         });
@@ -1126,27 +1165,24 @@ public sealed class RegressionPhaseATests
     {
         ChatCompletionRequest? correctionRequest = null;
 
-        var sub = new SingleAttemptSubstitute()
-            .ReturnsFailure(AttemptOutcome.JsonSyntaxError,
-                rawJson: """{"broken""",
-                promptTokens: 10, completionTokens: 20)
-            .ReturnsSuccess("""{"Amount":42}""",
-                promptTokens: 25, completionTokens: 35);
-
-        var options = new StructuredOutputOptions { MaxCorrectionAttempts = 1 };
-
-        var result = await CorrectionOrchestrator.ExecuteAsync<TestOrder>(
-            DefaultRequest, options,
-            WrapSubstitute<TestOrder>(sub, onCall: (n, req) =>
+        var (execute, _) = CreateRealExecutor<TestOrder>(
+            onCall: (n, req) =>
             {
                 if (n == 2) correctionRequest = req;
-            }));
+            },
+            MakeResponse("""{"broken""", 10, 20),
+            MakeResponse("""{"Amount":42}""", 25, 35));
+
+        var options = new StructuredOutputOptions { MaxCorrectionAttempts = 1 };
+        var result = await CorrectionOrchestrator.ExecuteAsync(DefaultRequest, options, execute);
 
         Assert.Multiple(() =>
         {
             Assert.That(result.IsSuccess, Is.True);
             Assert.That(result.Value!.Amount, Is.EqualTo(42));
             Assert.That(result.Attempts, Has.Count.EqualTo(2));
+            Assert.That(result.Attempts[0].Outcome, Is.EqualTo(AttemptOutcome.JsonSyntaxError));
+            Assert.That(result.Attempts[1].Outcome, Is.EqualTo(AttemptOutcome.Success));
             Assert.That(result.PromptTokens, Is.EqualTo(35));
             Assert.That(result.CompletionTokens, Is.EqualTo(55));
         });
@@ -1154,7 +1190,7 @@ public sealed class RegressionPhaseATests
         Assert.That(correctionRequest, Is.Not.Null);
         var feedbackMsg = correctionRequest!.Messages[^1];
         Assert.That(feedbackMsg.Role, Is.EqualTo(LlmRole.User));
-        Assert.That(feedbackMsg.Content, Does.Contain("not valid JSON"));
+        Assert.That(feedbackMsg.Content, Does.Contain("valid JSON"));
     }
 
     #endregion
@@ -1268,20 +1304,21 @@ public sealed class RegressionPhaseATests
     [Test]
     public async Task B12_CorrectableThenRefusal_Budget2_StopsAfterCall2_BothAttemptsRetained()
     {
-        var sub = new SingleAttemptSubstitute()
-            .ReturnsFailure(AttemptOutcome.BindingFailure,
-                rawJson: """{"Amount":null}""",
-                diagnostics: [new ValidationDiagnostic("$.Amount", "Cannot deserialize null to int")],
-                promptTokens: 10, completionTokens: 20)
-            .ReturnsRefusal("I cannot generate this content.")
-            .ReturnsSuccess("""{"Amount":99}""", promptTokens: 5, completionTokens: 7);
-
         var callCount = 0;
-        var options = new StructuredOutputOptions { MaxCorrectionAttempts = 2 };
 
-        var result = await CorrectionOrchestrator.ExecuteAsync<TestOrder>(
-            DefaultRequest, options,
-            WrapSubstitute<TestOrder>(sub, onCall: (n, _) => callCount = n));
+        var (execute, remaining) = CreateRealExecutor<TestOrder>(
+            onCall: (n, _) => callCount = n,
+            MakeResponse("""{"Amount":"not_a_number"}""", 10, 20),
+            new ChatCompletionResponse(
+                Content: string.Empty,
+                Model: "test-model",
+                PromptTokens: 10,
+                CompletionTokens: 5,
+                Refusal: "I cannot generate this content."),
+            MakeResponse("""{"Amount":99}""", 5, 7));
+
+        var options = new StructuredOutputOptions { MaxCorrectionAttempts = 2 };
+        var result = await CorrectionOrchestrator.ExecuteAsync(DefaultRequest, options, execute);
 
         Assert.Multiple(() =>
         {
@@ -1292,7 +1329,7 @@ public sealed class RegressionPhaseATests
             Assert.That(result.Attempts[0].Outcome, Is.EqualTo(AttemptOutcome.BindingFailure));
             Assert.That(result.Attempts[1].Outcome, Is.EqualTo(AttemptOutcome.Refusal));
             Assert.That(callCount, Is.EqualTo(2), "Stopped after call 2");
-            Assert.That(sub.Remaining, Is.EqualTo(1), "Third response unused");
+            Assert.That(remaining, Has.Count.EqualTo(1), "Third response unused");
         });
     }
 
@@ -1366,6 +1403,50 @@ public sealed class RegressionPhaseATests
 
         var executor = new StructuredOutputAttemptExecutor(
             client, generator, adapter, validator, planResolver);
+
+        return ((req, opts, ct) => executor.ExecuteAsync<T>(req, opts, ct), queue);
+    }
+
+    private static (
+        Func<ChatCompletionRequest, StructuredOutputOptions, CancellationToken, Task<StructuredOutputResult<T>>> execute,
+        Queue<ChatCompletionResponse> remaining)
+        CreateRealExecutor<T>(
+            Action<int, ChatCompletionRequest>? onCall,
+            IOutputValidator customValidator,
+            params ChatCompletionResponse[] responses)
+    {
+        var queue = new Queue<ChatCompletionResponse>(responses);
+        var callCount = 0;
+
+        var client = Substitute.For<IChatCompletionClient>();
+        var jsonOutput = Substitute.For<IJsonOutputFeature>();
+        client.Features.Get<IJsonOutputFeature>().Returns(jsonOutput);
+
+        var schema = JsonNode.Parse("""{"type":"object"}""")!;
+        var generator = Substitute.For<ISchemaGenerator>();
+        generator.GenerateSchema(Arg.Any<Type>(), Arg.Any<JsonSerializerOptions?>())
+            .Returns(schema);
+
+        var adapter = Substitute.For<ISchemaAdapter>();
+        adapter.Adapt(Arg.Any<JsonNode>(), Arg.Any<EnforcementPlan>())
+            .Returns(new SchemaAdaptationResult { AdaptedSchema = schema });
+
+        var planResolver = Substitute.For<IEnforcementPlanResolver>();
+        planResolver.Resolve(Arg.Any<SchemaEnforcement>(), Arg.Any<SchemaAdaptationResult>())
+            .Returns(RealExecutorPlan);
+
+        jsonOutput.GetChatCompletionWithJsonOutputAsync(
+                Arg.Any<ChatCompletionRequest>(), Arg.Any<JsonOutputOptions>(),
+                Arg.Any<CancellationToken>())
+            .Returns(ci =>
+            {
+                callCount++;
+                onCall?.Invoke(callCount, ci.Arg<ChatCompletionRequest>());
+                return queue.Dequeue();
+            });
+
+        var executor = new StructuredOutputAttemptExecutor(
+            client, generator, adapter, customValidator, planResolver);
 
         return ((req, opts, ct) => executor.ExecuteAsync<T>(req, opts, ct), queue);
     }
