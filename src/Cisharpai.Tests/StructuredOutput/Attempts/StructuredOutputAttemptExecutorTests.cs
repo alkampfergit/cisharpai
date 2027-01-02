@@ -63,6 +63,8 @@ public class StructuredOutputAttemptExecutorTests
                 Arg.Any<SchemaEnforcement>(), Arg.Any<SchemaAdaptationResult>(),
                 Arg.Any<string?>())
             .Returns(SupportedPlan);
+        _validator.Preflight(Arg.Any<JsonNode>())
+            .Returns([]);
         _validator.Validate(Arg.Any<JsonElement>(), Arg.Any<JsonNode>())
             .Returns([]);
     }
@@ -113,6 +115,34 @@ public class StructuredOutputAttemptExecutorTests
             Assert.That(result.Diagnostics, Has.Count.GreaterThan(0));
             Assert.That(result.ErrorMessage, Is.EqualTo("Unsupported schema keyword: $ref"));
         });
+        await _jsonOutputFeature.DidNotReceive().GetChatCompletionWithJsonOutputAsync(
+            Arg.Any<ChatCompletionRequest>(), Arg.Any<JsonOutputOptions>(),
+            Arg.Any<CancellationToken>());
+        await _client.DidNotReceive().GetChatCompletionAsync(
+            Arg.Any<ChatCompletionRequest>(), Arg.Any<CancellationToken>());
+    }
+
+    [Test]
+    public async Task Generic_SchemaPreflightFails_ReturnsFailure_ZeroAttempts_ZeroCalls()
+    {
+        var preflightDiag = new ValidationDiagnostic(
+            "", "$ref '#/$defs/Missing' cannot be resolved in this schema.",
+            "/$ref", "$ref");
+        _validator.Preflight(Arg.Any<JsonNode>())
+            .Returns(new List<ValidationDiagnostic> { preflightDiag }.AsReadOnly());
+
+        var result = await _executor.ExecuteAsync<TestDto>(
+            CreateRequest(), new StructuredOutputOptions());
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.IsSuccess, Is.False);
+            Assert.That(result.Attempts, Is.Empty,
+                "Schema preflight failure must yield zero attempts");
+            Assert.That(result.Diagnostics, Has.Count.GreaterThan(0));
+            Assert.That(result.ErrorMessage, Does.Contain("preflight"));
+        });
+        _adapter.DidNotReceive().Adapt(Arg.Any<JsonNode>(), Arg.Any<EnforcementPlan>());
         await _jsonOutputFeature.DidNotReceive().GetChatCompletionWithJsonOutputAsync(
             Arg.Any<ChatCompletionRequest>(), Arg.Any<JsonOutputOptions>(),
             Arg.Any<CancellationToken>());

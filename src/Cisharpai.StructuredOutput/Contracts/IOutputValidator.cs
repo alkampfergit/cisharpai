@@ -10,6 +10,14 @@ namespace Cisharpai.StructuredOutput.Contracts;
 public interface IOutputValidator
 {
     /// <summary>
+    /// Run schema-only preflight checks without an instance.
+    /// Returns unsupported keywords, invalid references and
+    /// structural problems. An empty list means the schema is valid
+    /// for dispatch.
+    /// </summary>
+    IReadOnlyList<ValidationDiagnostic> Preflight(JsonNode schema);
+
+    /// <summary>
     /// Validate the JSON response against the given schema.
     /// Returns an empty list when the response is valid.
     /// </summary>

@@ -20,7 +20,8 @@ internal static class JsonSemanticEquality
             (JsonValueKind.True, JsonValue v) => v.TryGetValue<bool>(out var b) && b,
             (JsonValueKind.False, JsonValue v) => v.TryGetValue<bool>(out var b) && !b,
             (JsonValueKind.String, JsonValue v) => v.TryGetValue<string>(out var s) && s == element.GetString(),
-            (JsonValueKind.Number, JsonValue v) => v.TryGetValue<double>(out _) && NumberEqual(element.GetRawText(), v.ToJsonString()),
+            (JsonValueKind.Number, JsonValue v) when v.GetValueKind() == JsonValueKind.Number =>
+                NumberEqual(element.GetRawText(), v.ToJsonString()),
             (JsonValueKind.Object, JsonObject obj) => ObjectElementEqualsNode(element, obj),
             (JsonValueKind.Array, JsonArray arr) => ArrayElementEqualsNode(element, arr),
             _ => false
@@ -100,7 +101,7 @@ internal static class JsonSemanticEquality
 
     private static bool ValueEquals(JsonValue a, JsonValue b)
     {
-        if (a.TryGetValue<double>(out _) && b.TryGetValue<double>(out _))
+        if (a.GetValueKind() == JsonValueKind.Number && b.GetValueKind() == JsonValueKind.Number)
             return NumberEqual(a.ToJsonString(), b.ToJsonString());
         if (a.TryGetValue<string>(out var sa) && b.TryGetValue<string>(out var sb))
             return sa == sb;

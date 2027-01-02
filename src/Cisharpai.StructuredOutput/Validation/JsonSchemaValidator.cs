@@ -1,3 +1,4 @@
+using System.Numerics;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Cisharpai.StructuredOutput.Contracts;
@@ -28,6 +29,14 @@ public sealed class JsonSchemaValidator : IOutputValidator
 
         public ValidationContext ForBranchDescend() =>
             new(SchemaRoot, [], Resolving, Depth + 1);
+    }
+
+    public IReadOnlyList<ValidationDiagnostic> Preflight(JsonNode schema)
+    {
+        ArgumentNullException.ThrowIfNull(schema);
+        if (schema is not JsonObject rootObj)
+            return [new ValidationDiagnostic("", "Schema root must be a JSON object.", "", null)];
+        return PreflightCheck(rootObj);
     }
 
     public IReadOnlyList<ValidationDiagnostic> Validate(JsonElement json, JsonNode schema)
@@ -67,15 +76,19 @@ public sealed class JsonSchemaValidator : IOutputValidator
         }
 
         if (node is not JsonObject obj)
+        {
+            issues.Add(new ValidationDiagnostic(
+                schemaPath,
+                "Schema node must be a JSON object.",
+                schemaPath,
+                null));
             return;
+        }
 
         CheckUnsupportedKeywords(obj, schemaPath, issues);
 
         if (obj.TryGetPropertyValue("$ref", out var refNode))
-        {
             PreflightRef(obj, refNode, schemaPath, issues, resolving, checkedRefs, depth);
-            return;
-        }
 
         PreflightChildren(obj, schemaPath, issues, resolving, checkedRefs, depth);
     }
@@ -98,7 +111,16 @@ public sealed class JsonSchemaValidator : IOutputValidator
         List<ValidationDiagnostic> issues, HashSet<string> resolving,
         HashSet<string> checkedRefs, int depth)
     {
-        var refValue = refNode?.GetValue<string>() ?? "";
+        if (refNode is not JsonValue refVal || !refVal.TryGetValue<string>(out var refValue) || refValue is null)
+        {
+            issues.Add(new ValidationDiagnostic(
+                schemaPath,
+                "$ref must be a string.",
+                $"{schemaPath}/$ref",
+                "$ref"));
+            return;
+        }
+
         if (!refValue.StartsWith("#/", StringComparison.Ordinal) && refValue != "#")
         {
             issues.Add(new ValidationDiagnostic(
@@ -119,7 +141,7 @@ public sealed class JsonSchemaValidator : IOutputValidator
             return;
         }
 
-        if (checkedRefs.Contains(refValue))
+        if (resolving.Count == 0 && checkedRefs.Contains(refValue))
             return;
 
         var root = FindRoot(obj);
@@ -131,42 +153,82 @@ public sealed class JsonSchemaValidator : IOutputValidator
                 $"$ref '{refValue}' cannot be resolved in this schema.",
                 $"{schemaPath}/$ref",
                 "$ref"));
+            return;
         }
-        else
+
+        if (resolved is not JsonObject)
         {
-            checkedRefs.Add(refValue);
-            var tracking = new HashSet<string>(resolving) { refValue };
-            PreflightWalk(resolved, schemaPath, issues, tracking, checkedRefs, depth + 1);
+            issues.Add(new ValidationDiagnostic(
+                schemaPath,
+                $"$ref '{refValue}' resolves to a non-object node.",
+                $"{schemaPath}/$ref",
+                "$ref"));
+            return;
         }
+
+        checkedRefs.Add(refValue);
+        var tracking = new HashSet<string>(resolving) { refValue };
+        PreflightWalk(resolved, schemaPath, issues, tracking, checkedRefs, depth + 1);
     }
 
     private static void PreflightChildren(
         JsonObject obj, string schemaPath, List<ValidationDiagnostic> issues,
         HashSet<string> resolving, HashSet<string> checkedRefs, int depth)
     {
-        if (obj.TryGetPropertyValue("properties", out var props) && props is JsonObject propsObj)
-        {
-            foreach (var (name, value) in propsObj.Where(p => p.Value is not null))
-                PreflightWalk(value!, $"{schemaPath}/properties/{EscapePointer(name)}", issues, [], checkedRefs, depth + 1);
-        }
+        PreflightProperties(obj, schemaPath, issues, checkedRefs, depth);
 
         if (obj.TryGetPropertyValue("items", out var items) && items is not null)
             PreflightWalk(items, $"{schemaPath}/items", issues, [], checkedRefs, depth + 1);
 
-        if (obj.TryGetPropertyValue("anyOf", out var anyOfNode) && anyOfNode is JsonArray anyOfArr)
-        {
-            for (int i = 0; i < anyOfArr.Count; i++)
-            {
-                if (anyOfArr[i] is { } branch)
-                    PreflightWalk(branch, $"{schemaPath}/anyOf/{i}", issues, resolving, checkedRefs, depth + 1);
-            }
-        }
-
-        if (obj.TryGetPropertyValue("additionalProperties", out var ap) && ap is JsonObject apObj)
-            PreflightWalk(apObj, $"{schemaPath}/additionalProperties", issues, [], checkedRefs, depth + 1);
+        PreflightAnyOf(obj, schemaPath, issues, resolving, checkedRefs, depth);
+        PreflightAdditionalProperties(obj, schemaPath, issues, checkedRefs, depth);
 
         WalkDefinitionsPreflight(obj, "$defs", schemaPath, issues, resolving, checkedRefs, depth);
         WalkDefinitionsPreflight(obj, "definitions", schemaPath, issues, resolving, checkedRefs, depth);
+    }
+
+    private static void PreflightProperties(
+        JsonObject obj, string schemaPath, List<ValidationDiagnostic> issues,
+        HashSet<string> checkedRefs, int depth)
+    {
+        if (!obj.TryGetPropertyValue("properties", out var props) || props is not JsonObject propsObj)
+            return;
+
+        foreach (var (name, value) in propsObj.Where(p => p.Value is not null))
+            PreflightWalk(value!, $"{schemaPath}/properties/{EscapePointer(name)}", issues, [], checkedRefs, depth + 1);
+    }
+
+    private static void PreflightAnyOf(
+        JsonObject obj, string schemaPath, List<ValidationDiagnostic> issues,
+        HashSet<string> resolving, HashSet<string> checkedRefs, int depth)
+    {
+        if (!obj.TryGetPropertyValue("anyOf", out var anyOfNode) || anyOfNode is not JsonArray anyOfArr)
+            return;
+
+        for (int i = 0; i < anyOfArr.Count; i++)
+        {
+            if (anyOfArr[i] is { } branch)
+                PreflightWalk(branch, $"{schemaPath}/anyOf/{i}", issues, resolving, checkedRefs, depth + 1);
+        }
+    }
+
+    private static void PreflightAdditionalProperties(
+        JsonObject obj, string schemaPath, List<ValidationDiagnostic> issues,
+        HashSet<string> checkedRefs, int depth)
+    {
+        if (!obj.TryGetPropertyValue("additionalProperties", out var ap) || ap is null)
+            return;
+
+        if (ap is JsonObject apObj)
+            PreflightWalk(apObj, $"{schemaPath}/additionalProperties", issues, [], checkedRefs, depth + 1);
+        else if (ap is not JsonValue apVal || !apVal.TryGetValue<bool>(out _))
+        {
+            issues.Add(new ValidationDiagnostic(
+                schemaPath,
+                "additionalProperties must be a boolean or schema object.",
+                $"{schemaPath}/additionalProperties",
+                "additionalProperties"));
+        }
     }
 
     private static void WalkDefinitionsPreflight(
@@ -193,16 +255,7 @@ public sealed class JsonSchemaValidator : IOutputValidator
             return;
         }
 
-        if (schema.TryGetPropertyValue("$ref", out var refNode))
-        {
-            var refValue = refNode?.GetValue<string>() ?? "";
-            if (!ctx.Resolving.Contains(refValue))
-            {
-                var resolved = ResolveLocalRef(ctx.SchemaRoot, refValue);
-                if (resolved is JsonObject resolvedObj)
-                    ValidateNode(instance, resolvedObj, instancePath, schemaPath, ctx.DescendWithRef(refValue));
-            }
-        }
+        ValidateRef(instance, schema, instancePath, schemaPath, ctx);
 
         if (schema.TryGetPropertyValue("anyOf", out var anyOfNode) && anyOfNode is JsonArray anyOfArr)
             ValidateAnyOf(instance, anyOfArr, instancePath, schemaPath, ctx);
@@ -222,6 +275,23 @@ public sealed class JsonSchemaValidator : IOutputValidator
             ValidateItems(instance, schema, instancePath, schemaPath, ctx);
     }
 
+    private static void ValidateRef(
+        JsonElement instance, JsonObject schema,
+        string instancePath, string schemaPath,
+        ValidationContext ctx)
+    {
+        if (!schema.TryGetPropertyValue("$ref", out var refNode))
+            return;
+
+        var refValue = (refNode is JsonValue rv && rv.TryGetValue<string>(out var r)) ? r : null;
+        if (refValue is null || ctx.Resolving.Contains(refValue))
+            return;
+
+        var resolved = ResolveLocalRef(ctx.SchemaRoot, refValue);
+        if (resolved is JsonObject resolvedObj)
+            ValidateNode(instance, resolvedObj, instancePath, schemaPath, ctx.DescendWithRef(refValue));
+    }
+
     private static void ValidateType(
         JsonElement instance, JsonObject schema,
         string instancePath, string schemaPath,
@@ -230,77 +300,133 @@ public sealed class JsonSchemaValidator : IOutputValidator
         if (!schema.TryGetPropertyValue("type", out var typeNode) || typeNode is null)
             return;
 
-        var expectedType = typeNode.GetValue<string>();
-        var actual = MapJsonValueKind(instance.ValueKind);
-
-        if (expectedType == "integer")
+        if (typeNode is JsonArray typeArr)
         {
-            if (instance.ValueKind != JsonValueKind.Number || !IsInteger(instance))
-            {
-                diagnostics.Add(new ValidationDiagnostic(
-                    instancePath,
-                    $"Expected {expectedType}, got {actual}.",
-                    $"{schemaPath}/type",
-                    "type"));
-            }
+            ValidateTypeArray(instance, typeArr, instancePath, schemaPath, diagnostics);
             return;
         }
 
-        if (expectedType == "number")
-        {
-            if (instance.ValueKind != JsonValueKind.Number)
-            {
-                diagnostics.Add(new ValidationDiagnostic(
-                    instancePath,
-                    $"Expected {expectedType}, got {actual}.",
-                    $"{schemaPath}/type",
-                    "type"));
-            }
-            return;
-        }
-
-        if (expectedType == TypeBoolean)
-        {
-            if (instance.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
-            {
-                diagnostics.Add(new ValidationDiagnostic(
-                    instancePath,
-                    $"Expected {expectedType}, got {actual}.",
-                    $"{schemaPath}/type",
-                    "type"));
-            }
-            return;
-        }
-
-        var expectedKind = MapTypeToValueKind(expectedType);
-        if (expectedKind is not null && instance.ValueKind != expectedKind.Value)
+        if (typeNode is not JsonValue typeVal || !typeVal.TryGetValue<string>(out var expectedType))
         {
             diagnostics.Add(new ValidationDiagnostic(
                 instancePath,
-                $"Expected {expectedType}, got {actual}.",
+                "Keyword 'type' must be a string or array of strings.",
                 $"{schemaPath}/type",
                 "type"));
+            return;
         }
+
+        if (!IsValidTypeName(expectedType))
+        {
+            diagnostics.Add(new ValidationDiagnostic(
+                instancePath,
+                $"Unknown type name '{expectedType}'.",
+                $"{schemaPath}/type",
+                "type"));
+            return;
+        }
+
+        ValidateSingleType(instance, expectedType, instancePath, schemaPath, diagnostics);
     }
+
+    private static void ValidateTypeArray(
+        JsonElement instance, JsonArray typeArr,
+        string instancePath, string schemaPath,
+        List<ValidationDiagnostic> diagnostics)
+    {
+        var types = new List<string>();
+        foreach (var item in typeArr)
+        {
+            if (item is not JsonValue v || !v.TryGetValue<string>(out var typeName))
+            {
+                diagnostics.Add(new ValidationDiagnostic(
+                    instancePath,
+                    "Type array contains a non-string member.",
+                    $"{schemaPath}/type",
+                    "type"));
+                return;
+            }
+
+            if (!IsValidTypeName(typeName))
+            {
+                diagnostics.Add(new ValidationDiagnostic(
+                    instancePath,
+                    $"Type array contains invalid type name '{typeName}'.",
+                    $"{schemaPath}/type",
+                    "type"));
+                return;
+            }
+
+            types.Add(typeName);
+        }
+
+        if (types.Any(t => InstanceMatchesType(instance, t)))
+            return;
+
+        var actual = MapJsonValueKind(instance.ValueKind);
+        diagnostics.Add(new ValidationDiagnostic(
+            instancePath,
+            $"Expected one of [{string.Join(", ", types)}], got {actual}.",
+            $"{schemaPath}/type",
+            "type"));
+    }
+
+    private static void ValidateSingleType(
+        JsonElement instance, string expectedType,
+        string instancePath, string schemaPath,
+        List<ValidationDiagnostic> diagnostics)
+    {
+        if (InstanceMatchesType(instance, expectedType))
+            return;
+
+        var actual = MapJsonValueKind(instance.ValueKind);
+        diagnostics.Add(new ValidationDiagnostic(
+            instancePath,
+            $"Expected {expectedType}, got {actual}.",
+            $"{schemaPath}/type",
+            "type"));
+    }
+
+    private static bool InstanceMatchesType(JsonElement instance, string type) => type switch
+    {
+        "integer" => instance.ValueKind == JsonValueKind.Number && IsInteger(instance),
+        "number" => instance.ValueKind == JsonValueKind.Number,
+        TypeBoolean => instance.ValueKind is JsonValueKind.True or JsonValueKind.False,
+        "null" => instance.ValueKind == JsonValueKind.Null,
+        "object" => instance.ValueKind == JsonValueKind.Object,
+        "array" => instance.ValueKind == JsonValueKind.Array,
+        "string" => instance.ValueKind == JsonValueKind.String,
+        _ => false
+    };
+
+    private static bool IsValidTypeName(string name) =>
+        name is "object" or "array" or "string" or "number" or "integer" or TypeBoolean or "null";
 
     private static void ValidateEnum(
         JsonElement instance, JsonObject schema,
         string instancePath, string schemaPath,
         List<ValidationDiagnostic> diagnostics)
     {
-        if (!schema.TryGetPropertyValue("enum", out var enumNode) || enumNode is not JsonArray enumArr)
+        if (!schema.TryGetPropertyValue("enum", out var enumNode))
             return;
+
+        if (enumNode is not JsonArray enumArr)
+        {
+            diagnostics.Add(new ValidationDiagnostic(
+                instancePath,
+                "Keyword 'enum' must be an array.",
+                $"{schemaPath}/enum",
+                "enum"));
+            return;
+        }
 
         bool found = enumArr.Any(e => JsonSemanticEquality.ElementEqualsNode(instance, e));
 
         if (!found)
         {
-            var display = instance.ValueKind == JsonValueKind.String
-                ? $"'{instance.GetString()}'"
-                : instance.GetRawText();
             diagnostics.Add(new ValidationDiagnostic(
                 instancePath,
-                $"Value {display} is not one of the allowed enum values.",
+                "Value does not match any of the allowed enum values.",
                 $"{schemaPath}/enum",
                 "enum"));
         }
@@ -318,12 +444,9 @@ public sealed class JsonSchemaValidator : IOutputValidator
 
         if (!match)
         {
-            var display = instance.ValueKind == JsonValueKind.String
-                ? $"'{instance.GetString()}'"
-                : instance.GetRawText();
             diagnostics.Add(new ValidationDiagnostic(
                 instancePath,
-                $"Value {display} does not match the required const.",
+                "Value does not match the required const.",
                 $"{schemaPath}/const",
                 "const"));
         }
@@ -334,13 +457,30 @@ public sealed class JsonSchemaValidator : IOutputValidator
         string instancePath, string schemaPath,
         List<ValidationDiagnostic> diagnostics)
     {
-        if (!schema.TryGetPropertyValue("required", out var reqNode) || reqNode is not JsonArray reqArr)
+        if (!schema.TryGetPropertyValue("required", out var reqNode))
             return;
+
+        if (reqNode is not JsonArray reqArr)
+        {
+            diagnostics.Add(new ValidationDiagnostic(
+                instancePath,
+                "Keyword 'required' must be an array of strings.",
+                $"{schemaPath}/required",
+                "required"));
+            return;
+        }
 
         foreach (var req in reqArr)
         {
-            var propName = req?.GetValue<string>();
-            if (propName is null) continue;
+            if (req is not JsonValue rv || !rv.TryGetValue<string>(out var propName) || propName is null)
+            {
+                diagnostics.Add(new ValidationDiagnostic(
+                    instancePath,
+                    "required array contains a non-string element.",
+                    $"{schemaPath}/required",
+                    "required"));
+                continue;
+            }
 
             if (!instance.TryGetProperty(propName, out _))
             {
@@ -390,7 +530,7 @@ public sealed class JsonSchemaValidator : IOutputValidator
             ? propsObj.Select(p => p.Key).ToHashSet(StringComparer.Ordinal)
             : new HashSet<string>(StringComparer.Ordinal);
 
-        if (apNode is JsonValue apVal && !apVal.GetValue<bool>())
+        if (apNode is JsonValue apVal && apVal.TryGetValue<bool>(out var apBool) && !apBool)
         {
             foreach (var name in instance.EnumerateObject().Select(p => p.Name).Where(n => !defined.Contains(n)))
             {
@@ -439,16 +579,13 @@ public sealed class JsonSchemaValidator : IOutputValidator
         string instancePath, string schemaPath,
         ValidationContext ctx)
     {
-        if (IsNullableAnyOf(anyOfArr) && instance.ValueKind == JsonValueKind.Null)
-            return;
-
         var branchErrors = new List<List<ValidationDiagnostic>>();
         for (int i = 0; i < anyOfArr.Count; i++)
         {
             if (anyOfArr[i] is not JsonObject branchSchema)
                 continue;
 
-            if (IsNullBranch(branchSchema))
+            if (instance.ValueKind != JsonValueKind.Null && IsNullBranch(branchSchema))
                 continue;
 
             var branchCtx = ctx.ForBranchDescend();
@@ -470,20 +607,12 @@ public sealed class JsonSchemaValidator : IOutputValidator
             "anyOf"));
     }
 
-    private static bool IsNullableAnyOf(JsonArray anyOfArr)
-    {
-        return anyOfArr.Any(branch =>
-            branch is JsonObject obj
-            && obj.TryGetPropertyValue("type", out var t)
-            && t is JsonValue tv
-            && tv.GetValue<string>() == "null");
-    }
-
     private static bool IsNullBranch(JsonObject schema)
     {
         return schema.TryGetPropertyValue("type", out var t)
             && t is JsonValue tv
-            && tv.GetValue<string>() == "null";
+            && tv.TryGetValue<string>(out var typeName)
+            && typeName == "null";
     }
 
     private static JsonNode? ResolveLocalRef(JsonNode root, string refPath)
@@ -526,13 +655,11 @@ public sealed class JsonSchemaValidator : IOutputValidator
 
     private static bool IsInteger(JsonElement element)
     {
-        if (element.TryGetInt64(out _))
-            return true;
-
-        if (!element.TryGetDecimal(out var d))
+        if (element.ValueKind != JsonValueKind.Number)
             return false;
 
-        return d == decimal.Truncate(d);
+        var (_, exp) = JsonSemanticEquality.NormalizeJsonNumber(element.GetRawText());
+        return exp >= BigInteger.Zero;
     }
 
     private static string MapJsonValueKind(JsonValueKind kind) => kind switch
@@ -545,16 +672,6 @@ public sealed class JsonSchemaValidator : IOutputValidator
         JsonValueKind.False => TypeBoolean,
         JsonValueKind.Null => "null",
         _ => "undefined"
-    };
-
-    private static JsonValueKind? MapTypeToValueKind(string type) => type switch
-    {
-        "object" => JsonValueKind.Object,
-        "array" => JsonValueKind.Array,
-        "string" => JsonValueKind.String,
-        TypeBoolean => null,
-        "null" => JsonValueKind.Null,
-        _ => null
     };
 
     private static string EscapePointer(string segment)

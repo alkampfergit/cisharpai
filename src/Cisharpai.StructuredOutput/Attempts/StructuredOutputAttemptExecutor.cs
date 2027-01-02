@@ -57,6 +57,18 @@ public sealed class StructuredOutputAttemptExecutor
                 }, []);
 
         var canonicalSchema = GenerateSchema(typeof(T), options, serializerOptions);
+
+        var schemaPreflightIssues = _validator.Preflight(canonicalSchema);
+        if (schemaPreflightIssues.Count > 0)
+            return PreflightRejection<T>(
+                new EnforcementPlan
+                {
+                    IsSupported = false,
+                    RejectionReason = "Schema failed preflight validation.",
+                    RequestedMode = options.Enforcement,
+                    EffectiveMode = options.Enforcement
+                }, schemaPreflightIssues);
+
         var effectiveTarget = ExtractEffectiveModel(request);
         var (plan, adaptationResult) = ResolvePlan(options.Enforcement, canonicalSchema, effectiveTarget);
 
@@ -114,6 +126,18 @@ public sealed class StructuredOutputAttemptExecutor
                 }, []);
 
         var canonicalSchema = GenerateSchema(targetType, options, serializerOptions);
+
+        var schemaPreflightIssues = _validator.Preflight(canonicalSchema);
+        if (schemaPreflightIssues.Count > 0)
+            return PreflightRejection<object>(
+                new EnforcementPlan
+                {
+                    IsSupported = false,
+                    RejectionReason = "Schema failed preflight validation.",
+                    RequestedMode = options.Enforcement,
+                    EffectiveMode = options.Enforcement
+                }, schemaPreflightIssues);
+
         var effectiveTarget = ExtractEffectiveModel(request);
         var (plan, adaptationResult) = ResolvePlan(options.Enforcement, canonicalSchema, effectiveTarget);
 
@@ -168,6 +192,18 @@ public sealed class StructuredOutputAttemptExecutor
                 }, []);
 
         var schemaSnapshot = explicitSchema.DeepClone();
+
+        var schemaPreflightIssues = _validator.Preflight(schemaSnapshot);
+        if (schemaPreflightIssues.Count > 0)
+            return PreflightRejection<JsonElement>(
+                new EnforcementPlan
+                {
+                    IsSupported = false,
+                    RejectionReason = "Schema failed preflight validation.",
+                    RequestedMode = options.Enforcement,
+                    EffectiveMode = options.Enforcement
+                }, schemaPreflightIssues);
+
         var effectiveTarget = ExtractEffectiveModel(request);
         var (plan, adaptationResult) = ResolvePlan(options.Enforcement, schemaSnapshot, effectiveTarget);
         plan = plan with { LibraryDeserializes = false };

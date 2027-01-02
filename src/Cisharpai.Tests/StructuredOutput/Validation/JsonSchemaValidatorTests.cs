@@ -295,7 +295,7 @@ public class JsonSchemaValidatorTests
         Assert.Multiple(() =>
         {
             Assert.That(enumDiag.InstancePath, Is.EqualTo("/status"));
-            Assert.That(enumDiag.Message, Does.Contain("Returned"));
+            Assert.That(enumDiag.Message, Does.Contain("enum"));
         });
     }
 
@@ -1141,5 +1141,581 @@ public class JsonSchemaValidatorTests
         Assert.That(result, Has.Count.GreaterThanOrEqualTo(1));
         Assert.That(result.Any(d => d.Message.Contains("cannot be resolved")), Is.True,
             "Negative index should return unresolved-reference diagnostic");
+    }
+
+    // ================================================================
+    // Second-review findings — focused regression tests
+    // ================================================================
+
+    // ===== SR-F1: Reject non-object schema nodes and scalar ref targets =====
+
+    [Test]
+    public void NonObjectSchemaNode_InProperty_ReportsAtPreflight()
+    {
+        var schema = JsonNode.Parse("""
+            {
+                "type": "object",
+                "properties": {
+                    "name": "string"
+                }
+            }
+            """)!;
+        using var doc = JsonDocument.Parse("""{ "name": "test" }""");
+        var result = _validator.Validate(doc.RootElement.Clone(), schema);
+
+        Assert.That(result, Has.Count.GreaterThanOrEqualTo(1));
+        Assert.That(result.Any(d => d.Message.Contains("must be a JSON object")), Is.True);
+    }
+
+    [Test]
+    public void ScalarRefTarget_ReportsAtPreflight()
+    {
+        var schema = """
+            {
+                "type": "object",
+                "properties": {
+                    "value": { "$ref": "#/$defs/Name" }
+                },
+                "$defs": {
+                    "Name": "string"
+                }
+            }
+            """;
+        var result = Validate("""{ "value": "test" }""", schema);
+
+        Assert.That(result, Has.Count.GreaterThanOrEqualTo(1));
+        Assert.That(result.Any(d => d.Message.Contains("non-object")), Is.True);
+    }
+
+    [Test]
+    public void BooleanAdditionalPropertiesTrue_Preserved()
+    {
+        var schema = """
+            {
+                "type": "object",
+                "properties": {
+                    "id": { "type": "string" }
+                },
+                "required": ["id"],
+                "additionalProperties": true
+            }
+            """;
+        var json = """{ "id": "x", "extra": 42, "more": "ok" }""";
+        var result = Validate(json, schema);
+        Assert.That(result, Is.Empty, "additionalProperties: true should allow any extra properties");
+    }
+
+    // ===== SR-F2: Malformed keyword shapes return diagnostics without throwing =====
+
+    [Test]
+    public void MalformedRequired_NonStringElement_ReturnsDiagnostic()
+    {
+        var schema = """
+            {
+                "type": "object",
+                "properties": { "x": { "type": "string" } },
+                "required": [123]
+            }
+            """;
+        var result = Validate("""{ "x": "ok" }""", schema);
+
+        Assert.That(result, Has.Count.GreaterThanOrEqualTo(1));
+        Assert.That(result.Any(d => d.Keyword == "required" && d.Message.Contains("non-string")), Is.True);
+    }
+
+    [Test]
+    public void MalformedType_NonString_ReturnsDiagnostic()
+    {
+        var schema = """
+            {
+                "type": "object",
+                "properties": { "x": { "type": 42 } },
+                "required": ["x"]
+            }
+            """;
+        var result = Validate("""{ "x": "ok" }""", schema);
+
+        Assert.That(result, Has.Count.GreaterThanOrEqualTo(1));
+        Assert.That(result.Any(d => d.Keyword == "type"), Is.True);
+    }
+
+    [Test]
+    public void MalformedRef_NonString_ReturnsDiagnostic()
+    {
+        var schema = """
+            {
+                "type": "object",
+                "properties": { "x": { "$ref": 42 } },
+                "required": ["x"]
+            }
+            """;
+        var result = Validate("""{ "x": "ok" }""", schema);
+
+        Assert.That(result, Has.Count.GreaterThanOrEqualTo(1));
+        Assert.That(result.Any(d => d.Keyword == "$ref" && d.Message.Contains("string")), Is.True);
+    }
+
+    [Test]
+    public void MalformedEnum_NonArray_ReturnsDiagnostic()
+    {
+        var schema = """
+            {
+                "type": "object",
+                "properties": { "x": { "enum": "hello" } },
+                "required": ["x"]
+            }
+            """;
+        var result = Validate("""{ "x": "hello" }""", schema);
+
+        Assert.That(result, Has.Count.GreaterThanOrEqualTo(1));
+        Assert.That(result.Any(d => d.Keyword == "enum"), Is.True);
+    }
+
+    // ===== SR-F3: Preflight continues through $ref siblings =====
+
+    [Test]
+    public void RefWithNestedUnsupportedKeyword_DetectedAtPreflight()
+    {
+        var schema = """
+            {
+                "type": "object",
+                "properties": {
+                    "data": {
+                        "$ref": "#/$defs/Payload",
+                        "properties": {
+                            "x": { "type": "string", "minLength": 1 }
+                        }
+                    }
+                },
+                "$defs": {
+                    "Payload": {
+                        "type": "object",
+                        "properties": { "id": { "type": "string" } }
+                    }
+                }
+            }
+            """;
+        var result = Validate("""{ "data": { "id": "ok" } }""", schema);
+
+        Assert.That(result.Any(d => d.Keyword == "minLength"), Is.True,
+            "Unsupported keyword in $ref sibling should be detected at preflight");
+    }
+
+    [Test]
+    public void RefWithExternalSibling_BothReported()
+    {
+        var schema = """
+            {
+                "type": "object",
+                "properties": {
+                    "a": { "$ref": "#/$defs/X" },
+                    "b": { "$ref": "https://external.com/schema" }
+                },
+                "$defs": {
+                    "X": { "type": "string" }
+                }
+            }
+            """;
+        var result = Validate("""{ "a": "ok", "b": {} }""", schema);
+
+        Assert.That(result.Any(d => d.Message.Contains("not supported")), Is.True,
+            "External ref should be detected");
+    }
+
+    // ===== SR-F4: Scoped checkedRefs =====
+
+    [Test]
+    public void CrossPathCycle_APropertiesXToB_AAnyOfToB_BAnyOfToA_Detected()
+    {
+        var schema = """
+            {
+                "type": "object",
+                "properties": {
+                    "x": { "$ref": "#/$defs/B" }
+                },
+                "anyOf": [
+                    { "$ref": "#/$defs/B" }
+                ],
+                "$defs": {
+                    "B": {
+                        "type": "object",
+                        "anyOf": [
+                            { "$ref": "#" }
+                        ]
+                    }
+                }
+            }
+            """;
+        var json = """{ "x": {} }""";
+        var result = Validate(json, schema);
+
+        Assert.That(result.Any(d => d.Message.Contains("cycle", StringComparison.OrdinalIgnoreCase)), Is.True,
+            "Non-progressing cycle through anyOf must be detected even when the ref was already walked through a progressing path");
+    }
+
+    [Test]
+    public void ProgressingRecursion_StillValid_AfterCheckedRefsScopeFix()
+    {
+        var schema = """
+            {
+                "type": "object",
+                "properties": {
+                    "name": { "type": "string" },
+                    "children": {
+                        "type": "array",
+                        "items": { "$ref": "#/$defs/TreeNode" }
+                    }
+                },
+                "required": ["name"],
+                "$defs": {
+                    "TreeNode": {
+                        "type": "object",
+                        "properties": {
+                            "name": { "type": "string" },
+                            "children": {
+                                "type": "array",
+                                "items": { "$ref": "#/$defs/TreeNode" }
+                            }
+                        },
+                        "required": ["name"]
+                    }
+                }
+            }
+            """;
+        var json = """
+            {
+                "name": "root",
+                "children": [
+                    { "name": "child", "children": [] }
+                ]
+            }
+            """;
+        var result = Validate(json, schema);
+        Assert.That(result, Is.Empty,
+            "Progressing recursion through properties/items must not be flagged or hit depth limit");
+    }
+
+    // ===== SR-F5: Sanitized enum/const messages =====
+
+    [Test]
+    public void SensitiveEnumValue_NotInDiagnosticMessage()
+    {
+        const string sentinel = "SECRET_API_KEY_12345";
+        var schema = """{ "type": "object", "properties": { "v": { "enum": ["a", "b"] } }, "required": ["v"] }""";
+        var json = $$"""{ "v": "{{sentinel}}" }""";
+        var result = Validate(json, schema);
+
+        Assert.That(result, Has.Count.GreaterThanOrEqualTo(1));
+        var enumDiag = result.First(d => d.Keyword == "enum");
+        Assert.That(enumDiag.Message, Does.Not.Contain(sentinel),
+            "Rejected payload must not appear in diagnostic message");
+    }
+
+    [Test]
+    public void SensitiveConstValue_NotInDiagnosticMessage()
+    {
+        const string sentinel = "SECRET_TOKEN_XYZ";
+        var schema = """{ "type": "object", "properties": { "v": { "const": "expected" } }, "required": ["v"] }""";
+        var json = $$"""{ "v": "{{sentinel}}" }""";
+        var result = Validate(json, schema);
+
+        Assert.That(result, Has.Count.GreaterThanOrEqualTo(1));
+        var constDiag = result.First(d => d.Keyword == "const");
+        Assert.That(constDiag.Message, Does.Not.Contain(sentinel),
+            "Rejected payload must not appear in diagnostic message");
+    }
+
+    [Test]
+    public void SensitiveObjectInEnum_NotInDiagnosticMessage()
+    {
+        var schema = """
+            {
+                "type": "object",
+                "properties": {
+                    "v": { "enum": [{"key": "allowed"}] }
+                },
+                "required": ["v"]
+            }
+            """;
+        var json = """{ "v": {"key": "secret_data"} }""";
+        var result = Validate(json, schema);
+
+        Assert.That(result, Has.Count.GreaterThanOrEqualTo(1));
+        var enumDiag = result.First(d => d.Keyword == "enum");
+        Assert.That(enumDiag.Message, Does.Not.Contain("secret_data"),
+            "Rejected object payload must not appear in diagnostic message");
+    }
+
+    // ===== SR-F6: Schema-only preflight before dispatch =====
+
+    [Test]
+    public void Preflight_UnresolvedRef_ReturnsIssuesWithoutInstance()
+    {
+        var schema = JsonNode.Parse("""
+            {
+                "type": "object",
+                "properties": {
+                    "addr": { "$ref": "#/$defs/Missing" }
+                },
+                "$defs": {}
+            }
+            """)!;
+        var result = _validator.Preflight(schema);
+
+        Assert.That(result, Has.Count.GreaterThanOrEqualTo(1));
+        Assert.That(result.Any(d => d.Message.Contains("cannot be resolved")), Is.True);
+    }
+
+    [Test]
+    public void Preflight_ValidSchema_ReturnsEmpty()
+    {
+        var schema = JsonNode.Parse("""
+            {
+                "type": "object",
+                "properties": {
+                    "name": { "type": "string" }
+                },
+                "required": ["name"]
+            }
+            """)!;
+        var result = _validator.Preflight(schema);
+        Assert.That(result, Is.Empty);
+    }
+
+    [Test]
+    public void Preflight_NonObjectRoot_ReturnsDiagnostic()
+    {
+        var schema = JsonNode.Parse("42")!;
+        var result = _validator.Preflight(schema);
+
+        Assert.That(result, Has.Count.EqualTo(1));
+        Assert.That(result[0].Message, Does.Contain("JSON object"));
+    }
+
+    // ===== SR-F7: Type arrays =====
+
+    [Test]
+    public void TypeArray_StringNull_AcceptsString()
+    {
+        var schema = """
+            {
+                "type": "object",
+                "properties": {
+                    "v": { "type": ["string", "null"] }
+                },
+                "required": ["v"]
+            }
+            """;
+        var result = Validate("""{ "v": "hello" }""", schema);
+        Assert.That(result, Is.Empty);
+    }
+
+    [Test]
+    public void TypeArray_StringNull_AcceptsNull()
+    {
+        var schema = """
+            {
+                "type": "object",
+                "properties": {
+                    "v": { "type": ["string", "null"] }
+                },
+                "required": ["v"]
+            }
+            """;
+        var result = Validate("""{ "v": null }""", schema);
+        Assert.That(result, Is.Empty);
+    }
+
+    [Test]
+    public void TypeArray_StringNull_RejectsInteger()
+    {
+        var schema = """
+            {
+                "type": "object",
+                "properties": {
+                    "v": { "type": ["string", "null"] }
+                },
+                "required": ["v"]
+            }
+            """;
+        var result = Validate("""{ "v": 42 }""", schema);
+
+        Assert.That(result, Has.Count.GreaterThanOrEqualTo(1));
+        Assert.That(result.Any(d => d.Keyword == "type"), Is.True);
+    }
+
+    [Test]
+    public void TypeArray_InvalidMember_ReturnsDiagnostic()
+    {
+        var schema = """
+            {
+                "type": "object",
+                "properties": {
+                    "v": { "type": ["string", "invalid_type"] }
+                },
+                "required": ["v"]
+            }
+            """;
+        var result = Validate("""{ "v": "ok" }""", schema);
+
+        Assert.That(result, Has.Count.GreaterThanOrEqualTo(1));
+        Assert.That(result.Any(d => d.Message.Contains("invalid_type")), Is.True);
+    }
+
+    [Test]
+    public void TypeArray_NonStringMember_ReturnsDiagnostic()
+    {
+        var schema = JsonNode.Parse("""
+            {
+                "type": "object",
+                "properties": {
+                    "v": { "type": ["string", 42] }
+                },
+                "required": ["v"]
+            }
+            """)!;
+        using var doc = JsonDocument.Parse("""{ "v": "ok" }""");
+        var result = _validator.Validate(doc.RootElement.Clone(), schema);
+
+        Assert.That(result, Has.Count.GreaterThanOrEqualTo(1));
+        Assert.That(result.Any(d => d.Message.Contains("non-string")), Is.True);
+    }
+
+    // ===== SR-F8: Constrained null branches =====
+
+    [Test]
+    public void NullBranchWithConstBlocked_DoesNotAdmitNull()
+    {
+        var schema = """
+            {
+                "type": "object",
+                "properties": {
+                    "v": {
+                        "anyOf": [
+                            { "type": "string" },
+                            { "type": "null", "const": "blocked" }
+                        ]
+                    }
+                },
+                "required": ["v"]
+            }
+            """;
+        var result = Validate("""{ "v": null }""", schema);
+
+        Assert.That(result.Any(d => d.Keyword == "anyOf"), Is.True,
+            "A null branch with const 'blocked' must not admit null");
+    }
+
+    [Test]
+    public void NullBranchWithoutConst_StillAdmitsNull()
+    {
+        var schema = """
+            {
+                "type": "object",
+                "properties": {
+                    "v": {
+                        "anyOf": [
+                            { "type": "string" },
+                            { "type": "null" }
+                        ]
+                    }
+                },
+                "required": ["v"]
+            }
+            """;
+        var result = Validate("""{ "v": null }""", schema);
+        Assert.That(result, Is.Empty, "Unconstrained null branch should still admit null");
+    }
+
+    // ===== SR-F9: Exact integer checks =====
+
+    [Test]
+    public void IntegerAccepts1e30()
+    {
+        var schema = """
+            { "type": "object", "properties": { "v": { "type": "integer" } }, "required": ["v"] }
+            """;
+        var result = Validate("""{ "v": 1e30 }""", schema);
+        Assert.That(result, Is.Empty, "1e30 is an integer");
+    }
+
+    [Test]
+    public void IntegerRejects1eMinus29()
+    {
+        var schema = """
+            { "type": "object", "properties": { "v": { "type": "integer" } }, "required": ["v"] }
+            """;
+        var result = Validate("""{ "v": 1e-29 }""", schema);
+
+        Assert.That(result, Has.Count.GreaterThanOrEqualTo(1));
+        Assert.That(result.Any(d => d.Keyword == "type"), Is.True, "1e-29 is not an integer");
+    }
+
+    // ===== SR-F10: Programmatic numeric nodes in enum/const =====
+
+    [Test]
+    public void EnumWithJsonValueCreateInt_MatchesInstance()
+    {
+        var schema = new JsonObject
+        {
+            ["type"] = "object",
+            ["properties"] = new JsonObject
+            {
+                ["v"] = new JsonObject
+                {
+                    ["type"] = "number",
+                    ["enum"] = new JsonArray(JsonValue.Create(1), JsonValue.Create(2))
+                }
+            },
+            ["required"] = new JsonArray("v")
+        };
+
+        using var doc = JsonDocument.Parse("""{ "v": 1 }""");
+        var result = _validator.Validate(doc.RootElement.Clone(), schema);
+        Assert.That(result, Is.Empty, "JsonValue.Create(1) in enum should match instance 1");
+    }
+
+    [Test]
+    public void ConstWithJsonValueCreateInt_MatchesInstance()
+    {
+        var schema = new JsonObject
+        {
+            ["type"] = "object",
+            ["properties"] = new JsonObject
+            {
+                ["v"] = new JsonObject
+                {
+                    ["type"] = "number",
+                    ["const"] = JsonValue.Create(42)
+                }
+            },
+            ["required"] = new JsonArray("v")
+        };
+
+        using var doc = JsonDocument.Parse("""{ "v": 42 }""");
+        var result = _validator.Validate(doc.RootElement.Clone(), schema);
+        Assert.That(result, Is.Empty, "JsonValue.Create(42) in const should match instance 42");
+    }
+
+    [Test]
+    public void EnumWithJsonValueCreateInt_DecimalEquivalentMatches()
+    {
+        var schema = new JsonObject
+        {
+            ["type"] = "object",
+            ["properties"] = new JsonObject
+            {
+                ["v"] = new JsonObject
+                {
+                    ["type"] = "number",
+                    ["enum"] = new JsonArray(JsonValue.Create(1))
+                }
+            },
+            ["required"] = new JsonArray("v")
+        };
+
+        using var doc = JsonDocument.Parse("""{ "v": 1.0 }""");
+        var result = _validator.Validate(doc.RootElement.Clone(), schema);
+        Assert.That(result, Is.Empty, "JsonValue.Create(1) should match 1.0 semantically");
     }
 }
